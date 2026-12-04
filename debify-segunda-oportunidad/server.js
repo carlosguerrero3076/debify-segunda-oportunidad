@@ -86,20 +86,28 @@ function sendError(res, status, mensaje) {
   sendJson(res, status, { error: mensaje });
 }
 
-function readJsonBody(req, maxBytes = 25 * 1024 * 1024) {
+function readJsonBody(req, maxBytes = 28 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
     let total = 0;
+    let excedido = false;
     const chunks = [];
     req.on('data', (chunk) => {
       total += chunk.length;
       if (total > maxBytes) {
-        reject(new Error('Cuerpo de la petición demasiado grande'));
-        req.destroy();
+        // No cortamos la conexión (el proxy daría un 502): seguimos leyendo sin guardar
+        // y respondemos 413 con un mensaje claro al terminar.
+        chunks.length = 0;
+        excedido = true;
         return;
       }
       chunks.push(chunk);
     });
     req.on('end', () => {
+      if (excedido) {
+        const e = new Error('El archivo supera el límite de 20 MB');
+        e.status = 413;
+        return reject(e);
+      }
       if (chunks.length === 0) return resolve({});
       try {
         resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
@@ -1220,6 +1228,7 @@ const server = http.createServer(async (req, res) => {
     return sendError(res, 404, 'No encontrado');
   } catch (err) {
     console.error(err);
+    if (err && err.status === 413) return sendError(res, 413, err.message);
     return sendError(res, 500, 'Error interno del servidor: ' + err.message);
   }
 });

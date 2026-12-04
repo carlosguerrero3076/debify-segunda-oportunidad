@@ -123,6 +123,11 @@ function bindEventos() {
       const itemId = input.dataset.itemId;
       const label = input.closest('.file-drop');
       const textoOriginal = label.firstChild.textContent;
+      if (file.size > 20 * 1024 * 1024) {
+        alert('El archivo supera el límite de 20 MB. Comprímelo o divídelo e inténtalo de nuevo.');
+        input.value = '';
+        return;
+      }
       label.firstChild.textContent = ' Subiendo...';
 
       try {
