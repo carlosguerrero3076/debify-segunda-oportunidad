@@ -19,12 +19,29 @@ const crypto = require('node:crypto');
 const db = require('./db');
 const { enviarEmail } = require('./lib/mailer');
 const { crearZip } = require('./lib/zip');
+const auth = require('./lib/auth');
+const { comprobarAvisosValidacion, comprobarTodosAvisosValidacion } = require('./lib/avisos-validacion');
 const { ejecutarRecordatorios } = require('./scripts/enviar-recordatorios');
 const { ejecutarAvisosImpago } = require('./scripts/enviar-avisos-impago');
 
 const PORT = process.env.PORT || 3000;
 const BASE_URL = process.env.BASE_URL || `http://localhost:${PORT}`;
 const ADMIN_KEY = process.env.ADMIN_KEY || 'cambia-esta-clave';
+// Clave para que el panel de cobros (claude.ai) envíe su resumen diario.
+const SYNC_KEY = process.env.SYNC_KEY || '';
+// Orígenes del navegador desde los que se acepta la sincronización (CORS),
+// separados por comas. Vacío = solo llamadas servidor a servidor.
+const SYNC_ORIGINS = (process.env.SYNC_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
+// Transición: con PERMITIR_CLAVE_ADMIN=1 la clave única antigua sigue abriendo
+// el panel (como rol admin). Por defecto queda desactivada: cada empleado
+// entra con su cuenta. La clave solo sirve para crear la primera cuenta admin.
+const PERMITIR_CLAVE_ADMIN = process.env.PERMITIR_CLAVE_ADMIN === '1';
+const COOKIE_SEGURA = BASE_URL.startsWith('https://');
+const COOKIE_EMPLEADO = 'dbf_e';
+const COOKIE_CLIENTE = 'dbf_c';
+const HORAS_SESION_EMPLEADO = 12;
+const HORAS_SESION_CLIENTE = 12;
+const MINUTOS_ENLACE_CLIENTE = 30;
 
 // IMPORTANTE - PERSISTENCIA: si STORAGE_DIR esta definida (por ejemplo
 // /var/data, apuntando a un Disco persistente de Render), los archivos
@@ -45,10 +62,24 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 function sendJson(res, status, data) {
   const body = JSON.stringify(data);
   res.writeHead(status, {
+    ...cabecerasSeguridad(),
     'Content-Type': 'application/json; charset=utf-8',
     'Content-Length': Buffer.byteLength(body),
+    'Cache-Control': 'no-store',
   });
   res.end(body);
+}
+
+function cabecerasSeguridad() {
+  const h = {
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    // Los enlaces de cliente llevan un token en la URL: que no se filtre
+    // a otras webs a través de la cabecera Referer.
+    'Referrer-Policy': 'no-referrer',
+  };
+  if (COOKIE_SEGURA) h['Strict-Transport-Security'] = 'max-age=31536000';
+  return h;
 }
 
 function sendError(res, status, mensaje) {
@@ -96,14 +127,69 @@ function serveStatic(res, filePath) {
   fs.readFile(filePath, (err, data) => {
     if (err) return sendError(res, 404, 'No encontrado');
     const ext = path.extname(filePath).toLowerCase();
-    res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
+    res.writeHead(200, { ...cabecerasSeguridad(), 'Content-Type': MIME[ext] || 'application/octet-stream' });
     res.end(data);
   });
 }
 
-function checkAdminKey(req, url) {
-  const key = url.searchParams.get('key') || req.headers['x-admin-key'];
-  return key && key === ADMIN_KEY;
+function clavePorDefecto() {
+  return !process.env.ADMIN_KEY || ADMIN_KEY === 'cambia-esta-clave';
+}
+
+function ipDe(req) {
+  const xff = req.headers['x-forwarded-for'];
+  if (xff) return xff.split(',')[0].trim();
+  return req.socket?.remoteAddress || null;
+}
+
+// Identifica al empleado que hace la petición (cookie de sesión). Devuelve
+// { id, email, nombre, rol, debe_cambiar } o null.
+function empleadoDeLaPeticion(req) {
+  const token = auth.leerCookies(req)[COOKIE_EMPLEADO];
+  if (token) {
+    const s = db.getSesionEmpleado(auth.sha256(token));
+    if (s) return { id: s.id, email: s.email, nombre: s.nombre, rol: s.rol, debe_cambiar: !!s.debe_cambiar, via: 'sesion' };
+  }
+  if (PERMITIR_CLAVE_ADMIN && !clavePorDefecto()) {
+    const key = req.headers['x-admin-key'];
+    if (key && auth.igualesSeguro(key, ADMIN_KEY)) {
+      return { id: 0, email: 'clave-compartida', nombre: 'Clave compartida (transición)', rol: 'admin', debe_cambiar: false, via: 'clave' };
+    }
+  }
+  return null;
+}
+
+// Peticiones que cambian datos con sesión por cookie: exigen la cabecera
+// X-Requested-With (un formulario de otra web no puede añadirla) -> CSRF.
+function esEscritura(req) {
+  return !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
+}
+function cabeceraAntiCsrf(req) {
+  return req.headers['x-requested-with'] === 'debify';
+}
+
+// Permiso que exige cada ruta del panel (ver ROLES en lib/auth.js).
+function permisoRuta(method, sub) {
+  const [a, , c, , e] = sub;
+  if (a === 'empleados') return 'empleados';
+  if (a === 'sync') return 'sync';
+  if (a === 'config') return method === 'GET' ? 'expedientes.ver' : 'config';
+  if (a === 'fases') return 'expedientes.ver';
+  if (a === 'recordatorios') return 'recordatorios';
+  if (a === 'impagos') return method === 'GET' && sub.length === 1 ? 'impagos.ver' : 'impagos.gestionar';
+  if (a === 'expedientes') {
+    if (sub.length === 1) return method === 'POST' ? 'expedientes.crear' : 'expedientes.ver';
+    if (sub.length === 2) return 'expedientes.ver';
+    if (c === 'item') return e === 'archivo' ? 'documentos.ver' : 'documentos.revisar';
+    if (c === 'descargar') return 'documentos.ver';
+    if (c === 'marcar-redaccion' || c === 'fase') return 'expedientes.fase';
+    if (c === 'datos-cliente' || c === 'codigo') return 'expedientes.editar';
+    if (c === 'comentarios') return 'comentarios';
+    if (c === 'propuestas') return method === 'GET' ? 'expedientes.ver' : 'propuestas';
+    if (c === 'impagos') return method === 'GET' ? 'impagos.ver' : 'impagos.gestionar';
+    if (c === 'perfil-cliente') return 'expedientes.ver';
+  }
+  return 'admin-solo';
 }
 
 // ---------------------------------------------------------------------
@@ -127,12 +213,75 @@ function enlaceCliente(token) {
 // ---------------------------------------------------------------------
 
 async function handleAdminApi(req, res, url) {
-  if (!checkAdminKey(req, url)) {
-    return sendError(res, 401, 'Clave de administración incorrecta o ausente (?key=...)');
+  const empleado = empleadoDeLaPeticion(req);
+  if (!empleado) {
+    return sendError(res, 401, 'Sesión no iniciada o caducada. Entra con tu cuenta.');
+  }
+  if (empleado.via === 'sesion' && esEscritura(req) && !cabeceraAntiCsrf(req)) {
+    return sendError(res, 403, 'Petición rechazada (falta la cabecera de seguridad)');
+  }
+  if (empleado.debe_cambiar) {
+    return sendJson(res, 403, { error: 'Tienes que cambiar tu contraseña provisional antes de continuar', debeCambiar: true });
   }
 
   const parts = url.pathname.split('/').filter(Boolean); // ['api','admin', ...]
   const sub = parts.slice(2); // tras 'api','admin'
+  const permiso = permisoRuta(req.method, sub);
+  if (!auth.tienePermiso(empleado.rol, permiso)) {
+    return sendError(res, 403, `Tu rol (${auth.ROLES[empleado.rol]?.label || empleado.rol}) no tiene permiso para esta acción`);
+  }
+  const actor = empleado.email;
+
+  // --- Empleados (solo admin) ---
+  if (sub[0] === 'empleados') return handleEmpleados(req, res, sub, empleado);
+
+  // GET /api/admin/sync -> estado de la última sincronización con el panel de cobros
+  if (req.method === 'GET' && sub.length === 1 && sub[0] === 'sync') {
+    return sendJson(res, 200, { ultima: db.ultimaSincronizacion(), configurada: !!SYNC_KEY });
+  }
+
+  // POST /api/admin/expedientes/:id/item/:itemId/validar  (DELETE = quitar validación)
+  if (
+    (req.method === 'POST' || req.method === 'DELETE') &&
+    sub.length === 5 && sub[0] === 'expedientes' && sub[2] === 'item' && sub[4] === 'validar'
+  ) {
+    const id = Number(sub[1]);
+    const itemId = Number(sub[3]);
+    if (!db.getExpedientePorId(id)) return sendError(res, 404, 'Expediente no encontrado');
+    if (req.method === 'DELETE') {
+      db.quitarValidacion(id, itemId, actor);
+      return sendJson(res, 200, { ok: true, progreso: db.calcularProgreso(id) });
+    }
+    if (!db.validarRespuesta(id, itemId, actor)) {
+      return sendError(res, 400, 'Solo se puede validar un punto que el cliente ya ha aportado');
+    }
+    // Aviso al cliente si cruza un hito (25/50/75/90 %) o llega al 100 % validado.
+    let aviso = null;
+    try {
+      aviso = await comprobarAvisosValidacion(id);
+    } catch (err) {
+      console.error('Aviso de validación:', err.message);
+    }
+    return sendJson(res, 200, { ok: true, progreso: db.calcularProgreso(id), avisoCliente: aviso });
+  }
+
+  // PUT /api/admin/expedientes/:id/codigo  { codigo }  -> código DEB del panel de cobros
+  if (req.method === 'PUT' && sub.length === 3 && sub[0] === 'expedientes' && sub[2] === 'codigo') {
+    const id = Number(sub[1]);
+    if (!db.getExpedientePorId(id)) return sendError(res, 404, 'Expediente no encontrado');
+    const body = await readJsonBody(req);
+    const codigo = (body.codigo || '').toString().trim();
+    if (codigo && !/^C?DEB[0-9A-Z]{3,}$/i.test(codigo)) return sendError(res, 400, 'Código no válido (ej. DEB02640 o CDEB00381)');
+    db.actualizarCodigoExpediente(id, codigo || null, actor);
+    return sendJson(res, 200, { expediente: db.getExpedientePorId(id) });
+  }
+
+  // GET /api/admin/expedientes/:id/perfil-cliente -> lo mismo que verá el cliente en su portal
+  if (req.method === 'GET' && sub.length === 3 && sub[0] === 'expedientes' && sub[2] === 'perfil-cliente') {
+    const exp = db.getExpedientePorId(Number(sub[1]));
+    if (!exp) return sendError(res, 404, 'Expediente no encontrado');
+    return sendJson(res, 200, { perfil: db.perfilCliente(exp) });
+  }
 
   // GET o POST /api/admin/recordatorios/probar
   // Fuerza ahora mismo la comprobación de recordatorios de 48h (sin esperar
@@ -182,6 +331,7 @@ async function handleAdminApi(req, res, url) {
       dni: body.dni,
       domicilio: body.domicilio,
       deuda_total: body.deuda_total ? Number(body.deuda_total) : null,
+      codigo: body.codigo && /^C?DEB[0-9A-Z]{3,}$/i.test(String(body.codigo).trim()) ? body.codigo : null,
     });
     const link = enlaceCliente(expediente.token);
 
@@ -218,7 +368,7 @@ async function handleAdminApi(req, res, url) {
   ) {
     const id = Number(sub[1]);
     const itemId = Number(sub[3]);
-    return rechazarItem(req, res, id, itemId);
+    return rechazarItem(req, res, id, itemId, actor);
   }
 
   // GET /api/admin/expedientes/:id/item/:itemId/archivo -> abre el documento subido
@@ -265,7 +415,7 @@ async function handleAdminApi(req, res, url) {
     const expediente = db.getExpedientePorId(id);
     if (!expediente) return sendError(res, 404, 'Expediente no encontrado');
     db.actualizarEstadoExpediente(id, 'en_redaccion');
-    db.registrarAuditoria(id, 'abogado', 'marcado_en_redaccion', null);
+    db.registrarAuditoria(id, actor, 'marcado_en_redaccion', null);
     return sendJson(res, 200, { ok: true });
   }
 
@@ -285,7 +435,7 @@ async function handleAdminApi(req, res, url) {
     } catch (err) {
       return sendError(res, 400, err.message);
     }
-    db.registrarAuditoria(id, 'abogado', 'fase_cambiada', body.fase);
+    db.registrarAuditoria(id, actor, 'fase_cambiada', body.fase);
     return sendJson(res, 200, { ok: true });
   }
 
@@ -299,7 +449,7 @@ async function handleAdminApi(req, res, url) {
       dni: body.dni,
       domicilio: body.domicilio,
       deuda_total: body.deuda_total !== '' && body.deuda_total != null ? Number(body.deuda_total) : null,
-    });
+    }, actor);
     return sendJson(res, 200, { expediente: actualizado });
   }
 
@@ -318,7 +468,8 @@ async function handleAdminApi(req, res, url) {
     if (!expediente) return sendError(res, 404, 'Expediente no encontrado');
     const body = await readJsonBody(req);
     const texto = (body.texto || '').toString().trim();
-    const autor = (body.autor || 'Sin firmar').toString().trim() || 'Sin firmar';
+    // El autor es siempre el empleado con sesión iniciada (no un texto libre).
+    const autor = empleado.nombre ? `${empleado.nombre} (${empleado.email})` : empleado.email;
     if (!texto) return sendError(res, 400, 'El comentario no puede estar vacío');
     db.crearComentario(id, autor, texto);
     return sendJson(res, 201, { comentarios: db.listarComentarios(id) });
@@ -345,7 +496,7 @@ async function handleAdminApi(req, res, url) {
     if (!texto) return sendError(res, 400, 'El texto de la propuesta no puede estar vacío');
     const tipo = (body.tipo || '').toString().trim() || null;
 
-    const propuesta = db.crearPropuesta(id, texto, tipo);
+    const propuesta = db.crearPropuesta(id, texto, tipo, actor);
     const link = `${BASE_URL}/propuesta/?token=${propuesta.token}`;
 
     await enviarEmail({
@@ -379,7 +530,7 @@ async function handleAdminApi(req, res, url) {
     const id = Number(sub[1]);
     const impago = db.getImpagoPorId(id);
     if (!impago) return sendError(res, 404, 'Impago no encontrado');
-    const actualizado = db.marcarImpagoPagado(id);
+    const actualizado = db.marcarImpagoPagado(id, actor);
     return sendJson(res, 200, { impago: actualizado });
   }
 
@@ -404,7 +555,7 @@ async function handleAdminApi(req, res, url) {
       importe,
       concepto: body.concepto || null,
       fecha_impago: body.fecha_impago ? new Date(body.fecha_impago).toISOString() : db.nowIso(),
-    });
+    }, actor);
     return sendJson(res, 201, { impago });
   }
 
@@ -495,13 +646,14 @@ async function handleAdminApi(req, res, url) {
   // Accion irreversible, pensada para lanzarse una sola vez desde el panel.
   if (req.method === 'POST' && sub.length === 2 && sub[0] === 'config' && sub[1] === 'reset-checklist') {
     const bloques = db.resetChecklistABloquesDefinitivos();
+    db.registrarAuditoria(0, actor, 'checklist_restablecido', null);
     return sendJson(res, 200, { bloques });
   }
 
   return sendError(res, 404, 'Ruta de administración no encontrada');
 }
 
-async function rechazarItem(req, res, expedienteId, itemId) {
+async function rechazarItem(req, res, expedienteId, itemId, actor) {
   const expediente = db.getExpedientePorId(expedienteId);
   if (!expediente) return sendError(res, 404, 'Expediente no encontrado');
   const body = await readJsonBody(req);
@@ -518,7 +670,7 @@ async function rechazarItem(req, res, expedienteId, itemId) {
     archivo_path: existente?.archivo_path ?? null,
     motivo_rechazo: motivo,
   });
-  db.registrarAuditoria(expedienteId, 'abogado', 'item_rechazado', `item ${itemId}: ${motivo}`);
+  db.registrarAuditoria(expedienteId, actor, 'item_rechazado', `item ${itemId}: ${motivo}`);
 
   if (expediente.estado !== 'en_progreso') {
     db.actualizarEstadoExpediente(expedienteId, 'en_progreso');
@@ -621,6 +773,11 @@ async function handleClienteApi(req, res, url) {
     return sendJson(res, 200, { expediente: expedienteParaCliente(expediente), progreso });
   }
 
+  // GET /api/cliente/:token/perfil -> perfil privado (fase, documentos, pagos, próximos pasos)
+  if (req.method === 'GET' && sub.length === 1 && sub[0] === 'perfil') {
+    return sendJson(res, 200, { perfil: db.perfilCliente(expediente) });
+  }
+
   // POST /api/cliente/:token/item/:itemId/texto   { valor }
   if (req.method === 'POST' && sub.length === 3 && sub[0] === 'item' && sub[2] === 'texto') {
     const itemId = Number(sub[1]);
@@ -693,7 +850,7 @@ async function finalizarActualizacion(res, expediente) {
       body:
         `El cliente ${expediente.nombre} (${expediente.email}) ha completado toda la documentación obligatoria.\n\n` +
         `Ya se puede revisar y redactar la demanda.\n\n` +
-        `Panel: ${BASE_URL}/admin/ (entra con tu clave de administración habitual)`,
+        `Panel: ${BASE_URL}/admin/ (entra con tu cuenta de empleado)`,
     });
   }
 
@@ -702,6 +859,300 @@ async function finalizarActualizacion(res, expediente) {
     expediente: expedienteParaCliente(expedienteActualizado),
     progreso,
   });
+}
+
+// ---------------------------------------------------------------------
+// Rutas: AUTENTICACIÓN DE EMPLEADOS (/api/auth/...)
+// ---------------------------------------------------------------------
+
+function empleadoPublico(e) {
+  if (!e) return null;
+  return {
+    id: e.id, email: e.email, nombre: e.nombre, rol: e.rol,
+    rolLabel: auth.ROLES[e.rol]?.label || e.rol,
+    debeCambiar: !!e.debe_cambiar, via: e.via || 'sesion',
+    permisos: auth.ROLES[e.rol]?.permisos || [],
+  };
+}
+
+function iniciarSesionEmpleado(req, res, empleadoId) {
+  const token = auth.tokenAleatorio();
+  db.crearSesionEmpleado(empleadoId, auth.sha256(token), HORAS_SESION_EMPLEADO, {
+    ip: ipDe(req), ua: req.headers['user-agent'],
+  });
+  res.setHeader('Set-Cookie', auth.cookieSesion(COOKIE_EMPLEADO, token, {
+    maxAgeSeg: HORAS_SESION_EMPLEADO * 3600, segura: COOKIE_SEGURA,
+  }));
+  return token;
+}
+
+async function handleAuthApi(req, res, url) {
+  const sub = url.pathname.split('/').filter(Boolean).slice(2); // tras 'api','auth'
+  if (esEscritura(req) && !cabeceraAntiCsrf(req)) {
+    return sendError(res, 403, 'Petición rechazada (falta la cabecera de seguridad)');
+  }
+
+  // GET /api/auth/estado -> ¿hay cuentas creadas? ¿quién soy?
+  if (req.method === 'GET' && sub[0] === 'estado') {
+    const e = empleadoDeLaPeticion(req);
+    return sendJson(res, 200, {
+      sinEmpleados: db.contarEmpleados() === 0,
+      empleado: empleadoPublico(e),
+      roles: Object.fromEntries(Object.entries(auth.ROLES).map(([k, v]) => [k, v.label])),
+    });
+  }
+
+  // POST /api/auth/bootstrap { clave, email, nombre, password }
+  // Solo funciona mientras NO exista ninguna cuenta: crea la primera cuenta
+  // admin, demostrando que se conoce la clave de administración actual.
+  if (req.method === 'POST' && sub[0] === 'bootstrap') {
+    if (db.contarEmpleados() > 0) return sendError(res, 409, 'Ya existen cuentas. Pide el alta a un administrador.');
+    if (clavePorDefecto()) return sendError(res, 400, 'Configura antes ADMIN_KEY en Render (no vale la clave de ejemplo).');
+    if (!auth.limitar('bootstrap:' + ipDe(req), 5, 15 * 60000)) return sendError(res, 429, 'Demasiados intentos. Espera 15 minutos.');
+    const body = await readJsonBody(req);
+    if (!auth.igualesSeguro(body.clave, ADMIN_KEY)) return sendError(res, 401, 'Clave de administración incorrecta');
+    const email = (body.email || '').toString().trim();
+    const nombre = (body.nombre || '').toString().trim();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || !nombre) return sendError(res, 400, 'Nombre y email válidos obligatorios');
+    const err = auth.validarPassword(body.password);
+    if (err) return sendError(res, 400, err);
+    const e = db.crearEmpleado({ email, nombre, rol: 'admin', pass_hash: auth.hashPassword(body.password), debe_cambiar: 0 }, 'bootstrap con clave de administración');
+    iniciarSesionEmpleado(req, res, e.id);
+    return sendJson(res, 201, { empleado: empleadoPublico(e) });
+  }
+
+  // POST /api/auth/login { email, password }
+  if (req.method === 'POST' && sub[0] === 'login') {
+    const body = await readJsonBody(req);
+    const email = (body.email || '').toString().trim().toLowerCase();
+    const ip = ipDe(req);
+    if (!auth.limitar('login-ip:' + ip, 20, 15 * 60000) || !auth.limitar('login-email:' + email, 8, 15 * 60000)) {
+      return sendError(res, 429, 'Demasiados intentos. Espera 15 minutos.');
+    }
+    const e = db.getEmpleadoConHashPorEmail(email);
+    // Se calcula el hash aunque no exista la cuenta, para no revelar por el
+    // tiempo de respuesta qué emails tienen cuenta.
+    const ok = auth.verificarPassword(String(body.password || ''), e ? e.pass_hash : auth.hashPassword('x'));
+    if (!e || !ok || !e.activo) {
+      db.registrarAuditoria(0, email || 'desconocido', 'login_fallido', ip);
+      return sendError(res, 401, 'Email o contraseña incorrectos');
+    }
+    auth.limpiarIntentos('login-email:' + email);
+    iniciarSesionEmpleado(req, res, e.id);
+    db.registrarAuditoria(0, e.email, 'login', ip);
+    return sendJson(res, 200, { empleado: empleadoPublico(db.getEmpleadoPorId(e.id)) });
+  }
+
+  // POST /api/auth/logout
+  if (req.method === 'POST' && sub[0] === 'logout') {
+    const token = auth.leerCookies(req)[COOKIE_EMPLEADO];
+    if (token) db.cerrarSesionEmpleado(auth.sha256(token));
+    res.setHeader('Set-Cookie', auth.cookieSesion(COOKIE_EMPLEADO, '', { maxAgeSeg: 0, segura: COOKIE_SEGURA }));
+    return sendJson(res, 200, { ok: true });
+  }
+
+  // POST /api/auth/password { actual, nueva }
+  if (req.method === 'POST' && sub[0] === 'password') {
+    const e = empleadoDeLaPeticion(req);
+    if (!e || e.via !== 'sesion') return sendError(res, 401, 'Sesión no iniciada');
+    const body = await readJsonBody(req);
+    if (!auth.verificarPassword(String(body.actual || ''), db.getHashEmpleado(e.id))) {
+      return sendError(res, 400, 'La contraseña actual no es correcta');
+    }
+    const err = auth.validarPassword(body.nueva);
+    if (err) return sendError(res, 400, err);
+    if (body.nueva === body.actual) return sendError(res, 400, 'La nueva contraseña debe ser distinta');
+    db.cambiarPasswordEmpleado(e.id, auth.hashPassword(body.nueva), { debe_cambiar: 0 }, e.email);
+    // Cierra el resto de sesiones abiertas de esa cuenta.
+    db.cerrarSesionesEmpleado(e.id, auth.sha256(auth.leerCookies(req)[COOKIE_EMPLEADO]));
+    return sendJson(res, 200, { ok: true });
+  }
+
+  return sendError(res, 404, 'Ruta no encontrada');
+}
+
+// /api/admin/empleados... (solo rol admin)
+async function handleEmpleados(req, res, sub, yo) {
+  if (req.method === 'GET' && sub.length === 1) {
+    return sendJson(res, 200, { empleados: db.listarEmpleados(), roles: Object.fromEntries(Object.entries(auth.ROLES).map(([k, v]) => [k, v.label])) });
+  }
+  if (req.method === 'POST' && sub.length === 1) {
+    const body = await readJsonBody(req);
+    const email = (body.email || '').toString().trim();
+    const nombre = (body.nombre || '').toString().trim();
+    const rol = (body.rol || '').toString();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || !nombre) return sendError(res, 400, 'Nombre y email válidos obligatorios');
+    if (!auth.ROLES[rol]) return sendError(res, 400, 'Rol no válido');
+    if (db.getEmpleadoConHashPorEmail(email)) return sendError(res, 409, 'Ya existe una cuenta con ese email');
+    const provisional = auth.passwordProvisional();
+    const e = db.crearEmpleado({ email, nombre, rol, pass_hash: auth.hashPassword(provisional), debe_cambiar: 1 }, yo.email);
+    // La contraseña provisional se devuelve UNA vez para que el admin se la
+    // haga llegar al empleado por un canal seguro; no se envía por email.
+    return sendJson(res, 201, { empleado: e, passwordProvisional: provisional });
+  }
+  const id = Number(sub[1]);
+  const e = db.getEmpleadoPorId(id);
+  if (!e) return sendError(res, 404, 'Empleado no encontrado');
+  if (req.method === 'PUT' && sub.length === 2) {
+    const body = await readJsonBody(req);
+    if (body.rol != null && !auth.ROLES[body.rol]) return sendError(res, 400, 'Rol no válido');
+    const quitaAdmin = e.rol === 'admin' && e.activo && ((body.rol != null && body.rol !== 'admin') || body.activo === false);
+    if (quitaAdmin && db.contarAdminsActivos() <= 1) return sendError(res, 400, 'Debe quedar al menos una cuenta admin activa');
+    return sendJson(res, 200, { empleado: db.actualizarEmpleado(id, { nombre: body.nombre, rol: body.rol, activo: body.activo }, yo.email) });
+  }
+  if (req.method === 'POST' && sub.length === 3 && sub[2] === 'restablecer') {
+    const provisional = auth.passwordProvisional();
+    db.cambiarPasswordEmpleado(id, auth.hashPassword(provisional), { debe_cambiar: 1 }, yo.email);
+    db.cerrarSesionesEmpleado(id);
+    return sendJson(res, 200, { passwordProvisional: provisional });
+  }
+  return sendError(res, 404, 'Ruta no encontrada');
+}
+
+// ---------------------------------------------------------------------
+// Rutas: SINCRONIZACIÓN desde el panel de cobros (/api/sync/panel)
+// ---------------------------------------------------------------------
+function cabecerasCors(req) {
+  const origin = req.headers.origin;
+  if (origin && SYNC_ORIGINS.includes(origin)) {
+    return {
+      'Access-Control-Allow-Origin': origin,
+      'Access-Control-Allow-Methods': 'POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+      'Access-Control-Max-Age': '600',
+      Vary: 'Origin',
+    };
+  }
+  return {};
+}
+
+async function handleSyncApi(req, res, url) {
+  const cors = cabecerasCors(req);
+  Object.entries(cors).forEach(([k, v]) => res.setHeader(k, v));
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204);
+    return res.end();
+  }
+  if (!SYNC_KEY) return sendError(res, 503, 'Sincronización no configurada (falta SYNC_KEY en Render)');
+  const bearer = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  if (!auth.igualesSeguro(bearer, SYNC_KEY)) return sendError(res, 401, 'Clave de sincronización incorrecta');
+  if (req.method === 'POST' && url.pathname === '/api/sync/panel') {
+    const body = await readJsonBody(req, 15 * 1024 * 1024);
+    const filas = Array.isArray(body.filas) ? body.filas : null;
+    if (!filas) return sendError(res, 400, 'Formato: { "filas": [ { "codigo": "DEB…", … } ] }');
+    if (filas.length > 20000) return sendError(res, 400, 'Demasiadas filas en un solo envío');
+    const r = db.guardarResumenPanel(filas, (body.origen || 'panel').toString().slice(0, 100));
+    return sendJson(res, 200, r);
+  }
+  return sendError(res, 404, 'Ruta no encontrada');
+}
+
+// ---------------------------------------------------------------------
+// Rutas: PORTAL DEL CLIENTE (/api/portal/...)
+// ---------------------------------------------------------------------
+// Acceso individual: el cliente escribe su email y recibe un enlace de un
+// solo uso (caduca en 30 min). Al abrirlo se crea una sesión (cookie
+// HttpOnly) limitada a los expedientes de ese email. Cada cliente solo ve
+// lo suyo. Los enlaces personales antiguos (?token=) siguen valiendo y
+// abren una sesión limitada a ese único expediente.
+
+function sesionClienteDeLaPeticion(req) {
+  const token = auth.leerCookies(req)[COOKIE_CLIENTE];
+  if (!token) return null;
+  return db.getSesionCliente(auth.sha256(token));
+}
+
+function abrirSesionCliente(req, res, { email, expedienteId }) {
+  const token = auth.tokenAleatorio();
+  db.crearSesionCliente(auth.sha256(token), { email, expedienteId, horas: HORAS_SESION_CLIENTE, ip: ipDe(req) });
+  res.setHeader('Set-Cookie', auth.cookieSesion(COOKIE_CLIENTE, token, {
+    maxAgeSeg: HORAS_SESION_CLIENTE * 3600, segura: COOKIE_SEGURA,
+  }));
+}
+
+async function handlePortalApi(req, res, url) {
+  const sub = url.pathname.split('/').filter(Boolean).slice(2); // tras 'api','portal'
+  if (esEscritura(req) && !cabeceraAntiCsrf(req)) {
+    return sendError(res, 403, 'Petición rechazada (falta la cabecera de seguridad)');
+  }
+
+  // POST /api/portal/acceso { email } -> envía el enlace de acceso si hay expediente
+  if (req.method === 'POST' && sub[0] === 'acceso') {
+    const body = await readJsonBody(req);
+    const email = (body.email || '').toString().trim().toLowerCase();
+    const respuesta = {
+      ok: true,
+      mensaje: 'Si ese email corresponde a un expediente de Debify, recibirás en unos minutos un enlace para entrar. Caduca en 30 minutos y solo sirve una vez.',
+    };
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return sendError(res, 400, 'Escribe un email válido');
+    if (!auth.limitar('portal-ip:' + ipDe(req), 20, 60 * 60000) || !auth.limitar('portal-email:' + email, 4, 60 * 60000)) {
+      return sendError(res, 429, 'Has pedido varios enlaces seguidos. Espera un rato y revisa tu correo (también la carpeta de spam).');
+    }
+    const exps = db.expedientesPorEmail(email);
+    if (exps.length) {
+      const token = auth.tokenAleatorio();
+      db.crearAccesoCliente(email, auth.sha256(token), MINUTOS_ENLACE_CLIENTE, ipDe(req));
+      const link = `${BASE_URL}/portal/entrar?t=${token}`;
+      await enviarEmail({
+        to: exps[0].email,
+        subject: 'Debify — Tu enlace para entrar en tu área privada',
+        body:
+          `Hola ${exps[0].nombre},\n\n` +
+          `Has pedido entrar en tu área privada de Debify. Pulsa este enlace (caduca en ${MINUTOS_ENLACE_CLIENTE} minutos y solo sirve una vez):\n\n` +
+          `${link}\n\n` +
+          `Si no lo has pedido tú, ignora este mensaje: nadie podrá entrar sin acceso a tu correo.\n\n` +
+          `Un saludo,\nEquipo Debify`,
+        sensible: true,
+      });
+      db.registrarAuditoria(exps[0].id, 'cliente', 'portal_enlace_solicitado', null);
+    }
+    return sendJson(res, 200, respuesta);
+  }
+
+  // POST /api/portal/desde-enlace { token } -> sesión con el enlace personal existente
+  if (req.method === 'POST' && sub[0] === 'desde-enlace') {
+    const body = await readJsonBody(req);
+    if (!auth.limitar('portal-enlace:' + ipDe(req), 30, 15 * 60000)) return sendError(res, 429, 'Demasiados intentos');
+    const exp = body.token && db.getExpedientePorToken(String(body.token));
+    if (!exp) return sendError(res, 404, 'Enlace no válido');
+    abrirSesionCliente(req, res, { expedienteId: exp.id });
+    return sendJson(res, 200, { ok: true });
+  }
+
+  // GET /api/portal/yo -> perfil privado de cada expediente del cliente
+  if (req.method === 'GET' && sub[0] === 'yo') {
+    const s = sesionClienteDeLaPeticion(req);
+    if (!s) return sendError(res, 401, 'Sesión no iniciada o caducada');
+    const exps = db.expedientesDeSesionCliente(s);
+    return sendJson(res, 200, {
+      expedientes: exps.map((e) => ({ ...db.perfilCliente(e), enlaceDocumentacion: enlaceCliente(e.token) })),
+    });
+  }
+
+  // POST /api/portal/salir
+  if (req.method === 'POST' && sub[0] === 'salir') {
+    const token = auth.leerCookies(req)[COOKIE_CLIENTE];
+    if (token) db.cerrarSesionCliente(auth.sha256(token));
+    res.setHeader('Set-Cookie', auth.cookieSesion(COOKIE_CLIENTE, '', { maxAgeSeg: 0, segura: COOKIE_SEGURA }));
+    return sendJson(res, 200, { ok: true });
+  }
+
+  return sendError(res, 404, 'Ruta no encontrada');
+}
+
+// GET /portal/entrar?t=... -> consume el enlace de un solo uso y abre sesión
+function entrarPortal(req, res, url) {
+  const t = url.searchParams.get('t') || '';
+  const email = t ? db.consumirAccesoCliente(auth.sha256(t)) : null;
+  if (!email) {
+    res.writeHead(302, { ...cabecerasSeguridad(), Location: '/portal/?error=enlace' });
+    return res.end();
+  }
+  abrirSesionCliente(req, res, { email });
+  const exps = db.expedientesPorEmail(email);
+  if (exps[0]) db.registrarAuditoria(exps[0].id, 'cliente', 'portal_acceso', ipDe(req));
+  res.writeHead(302, { ...cabecerasSeguridad(), Location: '/portal/' });
+  return res.end();
 }
 
 // ---------------------------------------------------------------------
@@ -722,6 +1173,18 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname.startsWith('/api/propuesta')) {
       return await handlePropuestaApi(req, res, url);
     }
+    if (url.pathname.startsWith('/api/auth/')) {
+      return await handleAuthApi(req, res, url);
+    }
+    if (url.pathname.startsWith('/api/portal/')) {
+      return await handlePortalApi(req, res, url);
+    }
+    if (url.pathname.startsWith('/api/sync/')) {
+      return await handleSyncApi(req, res, url);
+    }
+    if (url.pathname === '/portal/entrar') {
+      return entrarPortal(req, res, url);
+    }
 
     // --- Frontend estático ---
     if (url.pathname === '/' ) {
@@ -737,6 +1200,12 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname === '/propuesta' || url.pathname === '/propuesta/') {
       return serveStatic(res, path.join(PUBLIC_DIR, 'propuesta', 'index.html'));
+    }
+    if (url.pathname === '/portal' || url.pathname === '/portal/') {
+      return serveStatic(res, path.join(PUBLIC_DIR, 'portal', 'index.html'));
+    }
+    if (url.pathname.startsWith('/portal/')) {
+      return serveStatic(res, path.join(PUBLIC_DIR, 'portal', url.pathname.replace('/portal/', '')));
     }
     if (url.pathname.startsWith('/admin/')) {
       return serveStatic(res, path.join(PUBLIC_DIR, 'admin', url.pathname.replace('/admin/', '')));
@@ -758,6 +1227,8 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, () => {
   console.log(`\nDebify · módulo de documentación (Segunda Oportunidad)`);
   console.log(`Panel interno:  ${BASE_URL}/admin/`);
+  console.log(`Portal cliente: ${BASE_URL}/portal/`);
+  if (PERMITIR_CLAVE_ADMIN) console.log('AVISO: PERMITIR_CLAVE_ADMIN=1, la clave única sigue abriendo el panel (transición).');
   console.log(`(los enlaces de cada cliente se generan al crear su expediente)\n`);
 });
 
@@ -775,6 +1246,9 @@ function comprobarRecordatorios() {
   });
 }
 comprobarRecordatorios(); // primera comprobación nada más arrancar
+setInterval(() => { try { db.limpiarCaducados(); } catch (e) { console.error(e.message); } }, UNA_HORA_MS);
+// Repaso horario de avisos por % validado (reintenta envíos fallidos).
+setInterval(() => { comprobarTodosAvisosValidacion().catch((e) => console.error('Avisos de validación:', e.message)); }, UNA_HORA_MS);
 setInterval(comprobarRecordatorios, UNA_HORA_MS);
 
 // ---------------------------------------------------------------------

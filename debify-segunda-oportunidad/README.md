@@ -132,3 +132,73 @@ uploads/                       Documentos subidos por los clientes
 - Cuando se aborde la sustitución de HubSpot, decidir si ese módulo vive en
   el mismo proyecto o en uno separado que comparta la misma base de datos
   de clientes.
+
+
+## Cuentas de empleados y portal de cliente (diciembre 2026)
+
+### Acceso del equipo (sustituye la clave única)
+- Cada persona entra en `/admin/` con **su email y su contraseña** (mín. 12
+  caracteres, letras y números). Sesión en cookie HttpOnly de 12 h.
+- Roles (tabla `ROLES` en `lib/auth.js`):
+  - **Administración**: todo, incluidas cuentas, configuración del checklist e impagados.
+  - **Ventas**: ver/crear expedientes, ficha, comentarios, propuestas, ver impagados.
+  - **Documental**: ver/crear expedientes, ficha, comentarios, ver/validar/rechazar documentos, recordatorios.
+  - **Abogados**: ver expedientes, ficha, fases, comentarios, ver/validar/rechazar documentos, ver impagados.
+- **Primer arranque**: si no hay ninguna cuenta, `/admin/` pide la clave
+  actual (`ADMIN_KEY`) para crear la primera cuenta admin. A partir de ahí la
+  clave única ya no abre el panel (salvo `PERMITIR_CLAVE_ADMIN=1`, solo para
+  una transición).
+- Altas desde "Empleados y accesos": el sistema genera una contraseña
+  provisional que se muestra una sola vez; el empleado debe cambiarla al entrar.
+- Todo queda en la tabla `auditoria` con el email de quien lo hizo.
+
+### Portal del cliente (`/portal/`)
+- El cliente escribe su email y recibe un enlace de un solo uso (30 min).
+  Solo ve los expedientes de ese email: fase, % aportado y % validado,
+  documentos pendientes / a corregir / en revisión / validados, pagado y
+  pendiente (si el panel de cobros lo ha sincronizado) y próximos pasos.
+- Los enlaces personales de documentación (`/cliente/?token=`) siguen
+  funcionando y tienen un botón "Mi área privada".
+
+### Sincronización desde el panel de cobros
+`POST /api/sync/panel` con `Authorization: Bearer <SYNC_KEY>` y
+`{"origen":"panel","filas":[{"codigo":"DEB02640","email":"…","nombre":"…","fase":"…","pagado":0,"debe":0,"total":0,"proxima_cuota":"…","proximos_pasos":["…"]}]}`.
+Solo inserta o actualiza (nunca borra). El código DEB se enlaza con el
+expediente por el campo "Código en el panel de cobros" de la ficha, o por
+email si es único.
+
+### Variables de entorno nuevas
+| Variable | Para qué |
+|---|---|
+| `BASE_URL` | URL pública (https) — activa cookies `Secure` y HSTS |
+| `SYNC_KEY` | clave larga aleatoria para la sincronización del panel |
+| `SYNC_ORIGINS` | orígenes del navegador permitidos para la sincronización (CORS), separados por comas |
+| `PERMITIR_CLAVE_ADMIN` | `1` solo durante la transición; por defecto desactivado |
+
+### Avisos al cliente por % validado (diciembre 2026)
+Cada vez que el equipo pulsa **Validar** (y en un repaso cada hora) se
+comprueba el % de documentación obligatoria validada del expediente
+(`lib/avisos-validacion.js`):
+- **Hitos 25 %, 50 %, 75 % y 90 %** → correo corto al cliente: "Llevas un X %
+  de tu documentación validada… Te queda un Y % para finalizar", con su enlace
+  personal y la lista de lo que falta (a corregir, pendiente de aportar y en
+  revisión). Un solo correo por hito y expediente; si se cruzan varios de
+  golpe, solo se envía el más alto y los inferiores quedan marcados.
+- **100 % validado** → correo "Documentación completa" (gracias, el equipo ya
+  la tiene y qué viene después). Una sola vez por expediente y sin correo de
+  hito a la vez. El aviso interno que ya había al 100 % aportado no cambia.
+- Lo enviado queda en `expedientes.hitos_validacion_enviados` (JSON) y
+  `expedientes.completa_cliente_enviado_at`, y en `auditoria`
+  (`aviso_cliente_hito`, `aviso_cliente_completa`, `aviso_cliente_error`).
+- Si el % baja (un rechazo o un documento nuevo anulan una validación) no se
+  borra nada: los hitos ya enviados no se reenvían.
+- Si un envío falla, se deshace la reserva y se reintenta en el siguiente
+  repaso horario o validación.
+- Mismo mailer y remitente (`EMAIL_FROM`) que el resto. El recordatorio de
+  48 h de inactividad (`scripts/enviar-recordatorios.js`) sigue igual.
+- Al desplegar, los expedientes empiezan en 0 % validado (la validación es
+  nueva), así que no se envía ningún aviso hasta que el equipo valide.
+
+### Pruebas
+`npm test` (Node ≥ 22.5): base de datos temporal y datos ficticios; el
+mailer se sustituye por un simulador, nunca se envían correos reales.

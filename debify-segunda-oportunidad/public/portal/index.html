@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex" />
+<title>Debify · Mi área privada</title>
+<link rel="stylesheet" href="/cliente/cliente.css" />
+<link rel="stylesheet" href="/portal/portal.css" />
+</head>
+<body>
+  <!-- Acceso por email -->
+  <div id="pantalla-acceso" class="pantalla hidden">
+    <form id="form-acceso" class="card">
+      <h1>Mi área privada</h1>
+      <p class="muted">Escribe el email con el que te diste de alta en Debify. Te enviaremos un enlace para entrar (caduca en 30 minutos y solo sirve una vez).</p>
+      <input type="email" id="acceso-email" placeholder="tu@email.com" autocomplete="email" required />
+      <button type="submit" class="btn">Enviarme el enlace</button>
+      <p id="acceso-msg" class="muted hidden"></p>
+    </form>
+  </div>
+
+  <div id="app" class="hidden">
+    <header class="topbar">
+      <div class="brand">Debify <button id="btn-salir" class="enlace" type="button">Salir</button></div>
+    </header>
+    <main id="perfiles"></main>
+  </div>
+
+  <script src="/portal/portal.js"></script>
+</body>
+</html>

@@ -1,61 +1,244 @@
 // admin.js — lógica del panel interno. Vanilla JS, sin frameworks.
 
-const STORAGE_KEY = 'debify_admin_key';
-let adminKey = localStorage.getItem(STORAGE_KEY) || '';
+// Acceso con cuenta individual (cookie de sesión HttpOnly). La antigua clave
+// única ya no se guarda en el navegador: se borra si quedaba de antes.
+try { localStorage.removeItem('debify_admin_key'); } catch (e) {}
+if (new URLSearchParams(location.search).get('key')) history.replaceState({}, '', location.pathname);
 
-// Si la URL trae ?key=..., úsala y guárdala (comodidad para el primer acceso).
-const urlParams = new URLSearchParams(location.search);
-if (urlParams.get('key')) {
-  adminKey = urlParams.get('key');
-  localStorage.setItem(STORAGE_KEY, adminKey);
-  history.replaceState({}, '', location.pathname);
-}
+let YO = null; // empleado con sesión iniciada
 
-async function api(path, options = {}) {
-  const res = await fetch(`/api/admin${path}`, {
+async function apiBase(url, options = {}) {
+  const res = await fetch(url, {
+    credentials: 'same-origin',
     ...options,
     headers: {
       'Content-Type': 'application/json',
-      'X-Admin-Key': adminKey,
+      'X-Requested-With': 'debify',
       ...(options.headers || {}),
     },
   });
-  if (res.status === 401) {
-    mostrarGate('Clave incorrecta. Inténtalo de nuevo.');
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && url.startsWith('/api/admin')) {
+    mostrarGate('login', 'Tu sesión ha caducado. Vuelve a entrar.');
     throw new Error('unauthorized');
   }
-  const data = await res.json().catch(() => ({}));
+  if (res.status === 403 && data.debeCambiar) {
+    mostrarGate('password');
+    throw new Error('debe cambiar contraseña');
+  }
   if (!res.ok) throw new Error(data.error || 'Error desconocido');
   return data;
 }
 
-function mostrarGate(error) {
+function api(path, options = {}) {
+  return apiBase(`/api/admin${path}`, options);
+}
+
+function puede(permiso) {
+  if (!YO) return false;
+  return YO.permisos.includes('*') || YO.permisos.includes(permiso);
+}
+
+function mostrarGate(modo, error) {
   document.getElementById('app').classList.add('hidden');
   document.getElementById('gate').classList.remove('hidden');
+  ['gate-form', 'bootstrap-form', 'password-form'].forEach((id) => document.getElementById(id).classList.add('hidden'));
+  const form = { login: 'gate-form', bootstrap: 'bootstrap-form', password: 'password-form' }[modo] || 'gate-form';
+  document.getElementById(form).classList.remove('hidden');
+  document.getElementById('pw-cancelar').classList.toggle('hidden', !(modo === 'password' && YO && !YO.debeCambiar));
+  document.getElementById('pw-provisional').classList.toggle('hidden', !(YO && YO.debeCambiar));
   const err = document.getElementById('gate-error');
-  if (error) {
-    err.textContent = error;
-    err.classList.remove('hidden');
-  }
+  err.textContent = error || '';
+  err.classList.toggle('hidden', !error);
+}
+
+function mostrarApp() {
+  document.getElementById('gate').classList.add('hidden');
+  document.getElementById('app').classList.remove('hidden');
+  document.getElementById('sesion-nombre').textContent = YO.nombre;
+  document.getElementById('sesion-rol').textContent = `${YO.rolLabel} · ${YO.email}`;
+  document.getElementById('btn-cambiar-password').classList.toggle('hidden', YO.via !== 'sesion');
+  document.querySelectorAll('.nav-btn[data-permiso]').forEach((b) => b.classList.toggle('hidden', !puede(b.dataset.permiso)));
+  const cfg = document.querySelector('.nav-btn[data-view="config"]');
+  if (cfg) cfg.classList.toggle('hidden', !puede('config'));
+  document.getElementById('btn-nuevo-expediente')?.classList.toggle('hidden', !puede('expedientes.crear'));
+  cargarVista('expedientes');
 }
 
 async function intentarEntrar() {
-  if (!adminKey) return mostrarGate();
   try {
-    await api('/expedientes');
-    document.getElementById('gate').classList.add('hidden');
-    document.getElementById('app').classList.remove('hidden');
-    cargarVista('expedientes');
+    const estado = await apiBase('/api/auth/estado');
+    if (estado.empleado) {
+      YO = estado.empleado;
+      if (YO.debeCambiar) return mostrarGate('password');
+      return mostrarApp();
+    }
+    mostrarGate(estado.sinEmpleados ? 'bootstrap' : 'login');
   } catch (err) {
-    mostrarGate();
+    mostrarGate('login', 'No se ha podido conectar con el servidor.');
   }
 }
 
-document.getElementById('gate-form').addEventListener('submit', (e) => {
+document.getElementById('gate-form').addEventListener('submit', async (e) => {
   e.preventDefault();
-  adminKey = document.getElementById('gate-key').value.trim();
-  localStorage.setItem(STORAGE_KEY, adminKey);
-  intentarEntrar();
+  try {
+    await apiBase('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: document.getElementById('gate-email').value.trim(),
+        password: document.getElementById('gate-password').value,
+      }),
+    });
+    document.getElementById('gate-password').value = '';
+    intentarEntrar();
+  } catch (err) {
+    mostrarGate('login', err.message);
+  }
+});
+
+document.getElementById('bootstrap-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    await apiBase('/api/auth/bootstrap', {
+      method: 'POST',
+      body: JSON.stringify({
+        clave: document.getElementById('bs-clave').value,
+        nombre: document.getElementById('bs-nombre').value.trim(),
+        email: document.getElementById('bs-email').value.trim(),
+        password: document.getElementById('bs-password').value,
+      }),
+    });
+    intentarEntrar();
+  } catch (err) {
+    mostrarGate('bootstrap', err.message);
+  }
+});
+
+document.getElementById('password-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const nueva = document.getElementById('pw-nueva').value;
+  if (nueva !== document.getElementById('pw-nueva2').value) return mostrarGate('password', 'Las dos contraseñas nuevas no coinciden');
+  try {
+    await apiBase('/api/auth/password', {
+      method: 'POST',
+      body: JSON.stringify({ actual: document.getElementById('pw-actual').value, nueva }),
+    });
+    ['pw-actual', 'pw-nueva', 'pw-nueva2'].forEach((id) => (document.getElementById(id).value = ''));
+    intentarEntrar();
+  } catch (err) {
+    mostrarGate('password', err.message);
+  }
+});
+document.getElementById('pw-cancelar').addEventListener('click', () => mostrarApp());
+document.getElementById('btn-cambiar-password').addEventListener('click', () => mostrarGate('password'));
+document.getElementById('btn-logout').addEventListener('click', async () => {
+  await apiBase('/api/auth/logout', { method: 'POST', body: '{}' }).catch(() => {});
+  YO = null;
+  mostrarGate('login');
+});
+
+// ---------------------------------------------------------------------
+// EMPLEADOS Y ACCESOS (solo admin)
+// ---------------------------------------------------------------------
+async function cargarEmpleados() {
+  const { empleados, roles } = await api('/empleados');
+  const tbody = document.getElementById('tabla-empleados');
+  tbody.innerHTML = empleados
+    .map(
+      (e) => `<tr>
+        <td>${escapeHtml(e.nombre)}</td>
+        <td>${escapeHtml(e.email)}</td>
+        <td><select class="emp-rol" data-id="${e.id}">${Object.entries(roles)
+          .map(([k, v]) => `<option value="${k}" ${k === e.rol ? 'selected' : ''}>${escapeHtml(v)}</option>`)
+          .join('')}</select></td>
+        <td>${e.activo ? (e.debe_cambiar ? 'Activa · pendiente de cambiar contraseña' : 'Activa') : '<span style="color:#b3261e">Desactivada</span>'}</td>
+        <td>${e.last_login_at ? fmtFechaHora(e.last_login_at) : '—'}</td>
+        <td style="white-space:nowrap">
+          <button class="btn-secondary emp-reset" data-id="${e.id}">Restablecer contraseña</button>
+          <button class="${e.activo ? 'btn-danger' : 'btn-secondary'} emp-activo" data-id="${e.id}" data-activo="${e.activo ? 0 : 1}">${e.activo ? 'Desactivar' : 'Reactivar'}</button>
+        </td>
+      </tr>`
+    )
+    .join('');
+  tbody.querySelectorAll('.emp-rol').forEach((sel) =>
+    sel.addEventListener('change', async () => {
+      try {
+        await api(`/empleados/${sel.dataset.id}`, { method: 'PUT', body: JSON.stringify({ rol: sel.value }) });
+      } catch (err) {
+        alert(err.message);
+      }
+      cargarEmpleados();
+    })
+  );
+  tbody.querySelectorAll('.emp-activo').forEach((b) =>
+    b.addEventListener('click', async () => {
+      const activar = b.dataset.activo === '1';
+      if (!activar && !confirm('¿Desactivar esta cuenta? Se cerrarán sus sesiones y no podrá entrar hasta que la reactives.')) return;
+      try {
+        await api(`/empleados/${b.dataset.id}`, { method: 'PUT', body: JSON.stringify({ activo: activar }) });
+      } catch (err) {
+        alert(err.message);
+      }
+      cargarEmpleados();
+    })
+  );
+  tbody.querySelectorAll('.emp-reset').forEach((b) =>
+    b.addEventListener('click', async () => {
+      if (!confirm('¿Generar una contraseña provisional nueva? La actual dejará de valer y se cerrarán sus sesiones.')) return;
+      const { passwordProvisional } = await api(`/empleados/${b.dataset.id}/restablecer`, { method: 'POST', body: '{}' });
+      mostrarPasswordProvisional(passwordProvisional);
+      cargarEmpleados();
+    })
+  );
+  try {
+    const { ultima, configurada } = await api('/sync');
+    document.getElementById('sync-estado').textContent = !configurada
+      ? 'Sincronización con el panel de cobros: sin configurar (falta SYNC_KEY en Render).'
+      : ultima
+      ? `Última sincronización con el panel de cobros: ${fmtFechaHora(ultima.created_at)} · ${ultima.recibidos} clientes (${ultima.creados} nuevos, ${ultima.actualizados} actualizados).`
+      : 'Sincronización con el panel de cobros: configurada, todavía sin ningún envío.';
+  } catch (e) {}
+}
+
+function mostrarPasswordProvisional(pw) {
+  abrirModal(`
+    <h3>Contraseña provisional</h3>
+    <p>Cópiala y házsela llegar a la persona por un canal seguro (en persona o por teléfono). <b>No se volverá a mostrar.</b> Al entrar, tendrá que cambiarla.</p>
+    <div class="pw-box">${escapeHtml(pw)}</div>
+    <div class="modal-acciones"><button class="btn-primary" id="modal-ok">Hecho</button></div>
+  `);
+  document.getElementById('modal-ok').addEventListener('click', cerrarModal);
+}
+
+document.getElementById('btn-nuevo-empleado').addEventListener('click', async () => {
+  const { roles } = await api('/empleados');
+  abrirModal(`
+    <h3>Nueva cuenta de empleado</h3>
+    <form id="form-nuevo-empleado">
+      <label>Nombre<input name="nombre" required /></label>
+      <label>Email<input name="email" type="email" required /></label>
+      <label>Rol<select name="rol">${Object.entries(roles).map(([k, v]) => `<option value="${k}">${escapeHtml(v)}</option>`).join('')}</select></label>
+      <div class="modal-acciones">
+        <button type="button" class="btn-secondary" id="modal-cancelar">Cancelar</button>
+        <button type="submit" class="btn-primary">Crear cuenta</button>
+      </div>
+    </form>
+  `);
+  document.getElementById('modal-cancelar').addEventListener('click', cerrarModal);
+  document.getElementById('form-nuevo-empleado').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      const { passwordProvisional } = await api('/empleados', {
+        method: 'POST',
+        body: JSON.stringify({ nombre: fd.get('nombre'), email: fd.get('email'), rol: fd.get('rol') }),
+      });
+      mostrarPasswordProvisional(passwordProvisional);
+      cargarEmpleados();
+    } catch (err) {
+      alert(err.message);
+    }
+  });
 });
 
 // --- Navegación entre vistas ---
@@ -73,6 +256,7 @@ function cargarVista(nombre) {
   if (nombre === 'documental') cargarDocumental();
   if (nombre === 'impagados') cargarImpagados();
   if (nombre === 'config') cargarConfig();
+  if (nombre === 'empleados') cargarEmpleados();
 }
 
 // ---------------------------------------------------------------------
@@ -325,6 +509,7 @@ function renderFichaCliente(id, expediente) {
       </div>
       <div class="campos-fila">
         <label>DNI/NIE<input type="text" id="ficha-dni" value="${escapeHtml(expediente.dni || '')}" /></label>
+        <label>Código en el panel de cobros<input type="text" id="ficha-codigo" placeholder="DEB… o CDEB…" value="${escapeHtml(expediente.codigo || '')}" /></label>
         <label>Deuda total aproximada (€)<input type="number" step="0.01" min="0" id="ficha-deuda" value="${expediente.deuda_total ?? ''}" /></label>
       </div>
       <label>Domicilio<input type="text" id="ficha-domicilio" value="${escapeHtml(expediente.domicilio || '')}" /></label>
@@ -346,7 +531,7 @@ async function renderDetalle(id) {
       <h2>${escapeHtml(expediente.nombre)}</h2>
       <div class="muted">${escapeHtml(expediente.email)} ${expediente.telefono ? '· ' + escapeHtml(expediente.telefono) : ''}</div>
       <div class="detalle-meta">
-        ${esDocumental ? `<div><strong>Progreso:</strong> <span class="detalle-progreso-grande">${progreso.porcentajeTotal}%</span></div>
+        ${esDocumental ? `<div><strong>Progreso:</strong> <span class="detalle-progreso-grande">${progreso.porcentajeTotal}%</span> aportado · <strong>${progreso.porcentajeValidado}%</strong> validado</div>
         <div><strong>Estado:</strong> ${badgeEstado(expediente.estado)}</div>` : ''}
         <div>
           <strong>Fase:</strong>
@@ -392,11 +577,28 @@ async function renderDetalle(id) {
       alert('Enlace copiado:\n' + link);
     });
     document.getElementById('btn-descargar-zip').addEventListener('click', () => {
-      window.open(`/api/admin/expedientes/${id}/descargar?key=${encodeURIComponent(adminKey)}`, '_blank');
+      window.open(`/api/admin/expedientes/${id}/descargar`, '_blank');
     });
     document.getElementById('btn-marcar-redaccion')?.addEventListener('click', async () => {
       await api(`/expedientes/${id}/marcar-redaccion`, { method: 'POST', body: '{}' });
       renderDetalle(id);
+    });
+
+    cont.querySelectorAll('.btn-validar, .btn-desvalidar').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const quitar = btn.classList.contains('btn-desvalidar');
+        try {
+          const r = await api(`/expedientes/${id}/item/${btn.dataset.itemId}/validar`, { method: quitar ? 'DELETE' : 'POST', body: '{}' });
+          if (r.avisoCliente) {
+            alert(r.avisoCliente.tipo === 'completa'
+              ? 'Documentación 100 % validada: se ha enviado al cliente el correo «Documentación completa».'
+              : `El cliente ha llegado al ${r.avisoCliente.hito} % validado: se le ha enviado el aviso con lo que le falta.`);
+          }
+        } catch (err) {
+          alert(err.message);
+        }
+        renderDetalle(id);
+      });
     });
 
     cont.querySelectorAll('.btn-rechazar').forEach((btn) => {
@@ -444,19 +646,21 @@ async function renderDetalle(id) {
   ['ficha-dni', 'ficha-domicilio', 'ficha-deuda'].forEach((elId) => {
     document.getElementById(elId).addEventListener('change', guardarFichaCliente);
   });
+  document.getElementById('ficha-codigo')?.addEventListener('change', async (e) => {
+    try {
+      await api(`/expedientes/${id}/codigo`, { method: 'PUT', body: JSON.stringify({ codigo: e.target.value.trim() }) });
+    } catch (err) {
+      alert(err.message);
+    }
+  });
 
-  const AUTOR_KEY = 'debify_admin_autor';
-  const inputAutor = document.getElementById('input-comentario-autor');
-  if (inputAutor) inputAutor.value = localStorage.getItem(AUTOR_KEY) || '';
 
   document.getElementById('form-comentario')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
-    const autor = (fd.get('autor') || '').toString().trim();
     const texto = (fd.get('texto') || '').toString().trim();
     if (!texto) return;
-    localStorage.setItem(AUTOR_KEY, autor);
-    await api(`/expedientes/${id}/comentarios`, { method: 'POST', body: JSON.stringify({ autor, texto }) });
+    await api(`/expedientes/${id}/comentarios`, { method: 'POST', body: JSON.stringify({ texto }) });
     renderDetalle(id);
   });
 
@@ -536,7 +740,7 @@ function renderBloqueDetalle(expedienteId, bloque) {
           const r = item.respuesta;
           const estado = r ? r.estado : 'pendiente';
           let valorHtml = '';
-          const urlDocumento = `/api/admin/expedientes/${expedienteId}/item/${item.id}/archivo?key=${encodeURIComponent(adminKey)}`;
+          const urlDocumento = `/api/admin/expedientes/${expedienteId}/item/${item.id}/archivo`;
           if (r?.estado === 'aportado') {
             valorHtml = item.tipo === 'documento'
               ? `<div class="item-valor">📎 <a href="${urlDocumento}" target="_blank" rel="noopener">${escapeHtml(r.archivo_nombre || 'documento subido')}</a></div>`
@@ -555,9 +759,13 @@ function renderBloqueDetalle(expedienteId, bloque) {
               ${valorHtml}
             </div>
             <div class="item-estado">
-              <span class="estado-dot ${estado}"></span>
+              <span class="estado-dot ${estado === 'aportado' && r.validado_at ? 'validado' : estado}" title="${estado === 'aportado' && r.validado_at ? 'Validado' : estado}"></span>
+              ${estado === 'aportado' && r.validado_at ? `<span class="item-validado">✔ validado ${fmtFecha(r.validado_at)}</span>` : ''}
               ${estado === 'aportado' && item.tipo === 'documento' ? `<a class="btn-secondary" style="text-decoration:none" href="${urlDocumento}" target="_blank" rel="noopener">Ver</a>` : ''}
-              ${estado === 'aportado' ? `<button class="btn-danger btn-rechazar" data-item-id="${item.id}">Rechazar</button>` : ''}
+              ${estado === 'aportado' && puede('documentos.revisar') ? (r.validado_at
+                ? `<button class="btn-secondary btn-desvalidar" data-item-id="${item.id}">Quitar validación</button>`
+                : `<button class="btn-validar" data-item-id="${item.id}">Validar</button>`) : ''}
+              ${estado === 'aportado' && puede('documentos.revisar') ? `<button class="btn-danger btn-rechazar" data-item-id="${item.id}">Rechazar</button>` : ''}
             </div>
           </div>`;
         })
@@ -578,7 +786,7 @@ function renderComentarios(comentarios) {
         <span class="muted">Solo visibles para el equipo, nunca para el cliente</span>
       </div>
       <form id="form-comentario" class="form-comentario">
-        <input type="text" name="autor" id="input-comentario-autor" placeholder="Tu nombre" required />
+        <p class="muted" style="margin:0">Se firmará como ${escapeHtml(YO ? YO.nombre : '')}.</p>
         <textarea name="texto" rows="2" placeholder="Escribe una nota sobre este expediente..." required></textarea>
         <button type="submit" class="btn-primary">Añadir comentario</button>
       </form>

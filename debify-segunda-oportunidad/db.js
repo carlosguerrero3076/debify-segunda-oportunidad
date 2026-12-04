@@ -160,6 +160,89 @@ try {
   // ya existe la columna
 }
 
+// --- Migracion: codigo del expediente en el panel de cobros (DEB.../CDEB...)
+// para enlazar con la sincronizacion del panel ---
+try {
+  db.exec('ALTER TABLE expedientes ADD COLUMN codigo TEXT');
+} catch (err) {
+  // ya existe la columna
+}
+// --- Migracion: validacion de cada respuesta por el equipo (% validado) ---
+try {
+  db.exec('ALTER TABLE respuestas ADD COLUMN validado_at TEXT');
+} catch (err) {}
+try {
+  db.exec('ALTER TABLE respuestas ADD COLUMN validado_por TEXT');
+} catch (err) {}
+
+// --- Migracion: avisos al cliente por % validado (hitos 25/50/75/90 y 100%) ---
+try {
+  db.exec('ALTER TABLE expedientes ADD COLUMN hitos_validacion_enviados TEXT');
+} catch (err) {}
+try {
+  db.exec('ALTER TABLE expedientes ADD COLUMN completa_cliente_enviado_at TEXT');
+} catch (err) {}
+
+// --- Cuentas de empleados, sesiones, acceso de clientes y sincronizacion ---
+db.exec(`
+CREATE TABLE IF NOT EXISTS empleados (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  nombre TEXT NOT NULL,
+  rol TEXT NOT NULL CHECK(rol IN ('admin','ventas','documental','abogados')),
+  pass_hash TEXT NOT NULL,
+  activo INTEGER NOT NULL DEFAULT 1,
+  debe_cambiar INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  created_by TEXT,
+  last_login_at TEXT
+);
+CREATE TABLE IF NOT EXISTS sesiones_empleado (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  token_hash TEXT NOT NULL UNIQUE,
+  empleado_id INTEGER NOT NULL REFERENCES empleados(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  ip TEXT,
+  ua TEXT
+);
+CREATE TABLE IF NOT EXISTS accesos_cliente (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  token_hash TEXT NOT NULL UNIQUE,
+  email TEXT NOT NULL COLLATE NOCASE,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  used_at TEXT,
+  ip TEXT
+);
+CREATE TABLE IF NOT EXISTS sesiones_cliente (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  token_hash TEXT NOT NULL UNIQUE,
+  email TEXT COLLATE NOCASE,
+  expediente_id INTEGER,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  ip TEXT
+);
+CREATE TABLE IF NOT EXISTS panel_resumen (
+  codigo TEXT PRIMARY KEY,
+  email TEXT COLLATE NOCASE,
+  nombre TEXT,
+  datos_json TEXT NOT NULL,
+  actualizado_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sync_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  origen TEXT,
+  recibidos INTEGER,
+  creados INTEGER,
+  actualizados INTEGER,
+  detalle TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_panel_resumen_email ON panel_resumen(email);
+`);
+
 // Fases del ciclo de vida completo del expediente (mas alla de "estado",
 // que solo controla la recopilacion documental con el cliente).
 const FASES = [
@@ -343,7 +426,7 @@ function eliminarItem(id) {
 }
 
 // ---------- Expedientes ----------
-function crearExpediente({ nombre, email, telefono, abogado, dni, domicilio, deuda_total }) {
+function crearExpediente({ nombre, email, telefono, abogado, dni, domicilio, deuda_total, codigo }) {
   const token = generarToken();
   const ts = nowIso();
   db.prepare(
@@ -362,18 +445,19 @@ function crearExpediente({ nombre, email, telefono, abogado, dni, domicilio, deu
     deuda_total ?? null
   );
   const id = Number(db.prepare('SELECT last_insert_rowid() AS id').get().id);
+  if (codigo) db.prepare('UPDATE expedientes SET codigo = ? WHERE id = ?').run(String(codigo).trim().toUpperCase(), id);
   registrarAuditoria(id, 'sistema', 'expediente_creado', `Alta de expediente para ${email}`);
   return getExpedientePorId(id);
 }
 
-function actualizarDatosCliente(id, { dni, domicilio, deuda_total }) {
+function actualizarDatosCliente(id, { dni, domicilio, deuda_total }, actor = 'abogado') {
   db.prepare('UPDATE expedientes SET dni = ?, domicilio = ?, deuda_total = ? WHERE id = ?').run(
     dni ?? null,
     domicilio ?? null,
     deuda_total ?? null,
     id
   );
-  registrarAuditoria(id, 'abogado', 'datos_cliente_actualizados', null);
+  registrarAuditoria(id, actor, 'datos_cliente_actualizados', null);
   return getExpedientePorId(id);
 }
 
@@ -420,14 +504,14 @@ function listarComentarios(expedienteId) {
 }
 
 // ---------- Propuestas de honorarios (aceptación simple, sin firma electrónica formal) ----------
-function crearPropuesta(expedienteId, texto, tipo) {
+function crearPropuesta(expedienteId, texto, tipo, actor = 'abogado') {
   const token = generarToken();
   const ts = nowIso();
   db.prepare(
     `INSERT INTO propuestas (expediente_id, texto, token, estado, enviada_at, tipo) VALUES (?, ?, ?, 'enviada', ?, ?)`
   ).run(expedienteId, texto, token, ts, tipo || null);
   const id = Number(db.prepare('SELECT last_insert_rowid() AS id').get().id);
-  registrarAuditoria(expedienteId, 'abogado', 'propuesta_enviada', null);
+  registrarAuditoria(expedienteId, actor, 'propuesta_enviada', null);
   return getPropuestaPorId(id);
 }
 
@@ -458,14 +542,14 @@ function aceptarPropuesta(token, { nombre, ip }) {
 }
 
 // ---------- Impagados (recobro de honorarios) ----------
-function crearImpago(expedienteId, { importe, concepto, fecha_impago }) {
+function crearImpago(expedienteId, { importe, concepto, fecha_impago }, actor = 'abogado') {
   const ts = nowIso();
   db.prepare(
     `INSERT INTO impagos (expediente_id, importe, concepto, fecha_impago, estado, nivel_aviso, created_at)
      VALUES (?, ?, ?, ?, 'pendiente', 0, ?)`
   ).run(expedienteId, importe, concepto ?? null, fecha_impago || ts, ts);
   const id = Number(db.prepare('SELECT last_insert_rowid() AS id').get().id);
-  registrarAuditoria(expedienteId, 'abogado', 'impago_registrado', `Importe: ${importe} €`);
+  registrarAuditoria(expedienteId, actor, 'impago_registrado', `Importe: ${importe} €`);
   return getImpagoPorId(id);
 }
 
@@ -492,11 +576,11 @@ function listarImpagos() {
     .all();
 }
 
-function marcarImpagoPagado(id) {
+function marcarImpagoPagado(id, actor = 'abogado') {
   const ts = nowIso();
   db.prepare(`UPDATE impagos SET estado = 'pagado', pagado_at = ? WHERE id = ?`).run(ts, id);
   const impago = getImpagoPorId(id);
-  if (impago) registrarAuditoria(impago.expediente_id, 'abogado', 'impago_pagado', `Importe: ${impago.importe} €`);
+  if (impago) registrarAuditoria(impago.expediente_id, actor, 'impago_pagado', `Importe: ${impago.importe} €`);
   return impago;
 }
 
@@ -538,6 +622,9 @@ function upsertRespuesta(expedienteId, itemId, campos) {
       base.updated_at,
       existente.id
     );
+    // Cualquier cambio (nuevo documento, nuevo texto o rechazo) anula la
+    // validacion anterior: hay que volver a revisarlo.
+    db.prepare('UPDATE respuestas SET validado_at = NULL, validado_por = NULL WHERE id = ?').run(existente.id);
   } else {
     db.prepare(
       `INSERT INTO respuestas (expediente_id, item_id, estado, valor_texto, archivo_nombre, archivo_path, motivo_rechazo, updated_at)
@@ -567,6 +654,7 @@ function calcularProgreso(expedienteId) {
 
   let totalObligatorios = 0;
   let completadosObligatorios = 0;
+  let validadosObligatorios = 0;
 
   const bloques = checklist.map((bloque) => {
     let bloqueTotal = 0;
@@ -582,6 +670,7 @@ function calcularProgreso(expedienteId) {
         if (estado === 'aportado') {
           bloqueCompletados += 1;
           completadosObligatorios += 1;
+          if (respuesta.validado_at) validadosObligatorios += 1;
         }
       }
 
@@ -591,6 +680,7 @@ function calcularProgreso(expedienteId) {
         archivo_nombre: respuesta.archivo_nombre,
         motivo_rechazo: respuesta.motivo_rechazo,
         updated_at: respuesta.updated_at,
+        validado_at: respuesta.estado === 'aportado' ? respuesta.validado_at || null : null,
       } };
     });
 
@@ -601,7 +691,290 @@ function calcularProgreso(expedienteId) {
   const porcentajeTotal =
     totalObligatorios === 0 ? 100 : Math.round((completadosObligatorios / totalObligatorios) * 100);
 
-  return { bloques, porcentajeTotal, totalObligatorios, completadosObligatorios };
+  const porcentajeValidado =
+    totalObligatorios === 0 ? 100 : Math.round((validadosObligatorios / totalObligatorios) * 100);
+
+  return { bloques, porcentajeTotal, porcentajeValidado, totalObligatorios, completadosObligatorios, validadosObligatorios };
+}
+
+// ---------- Validacion de respuestas por el equipo ----------
+function validarRespuesta(expedienteId, itemId, actor) {
+  const r = db
+    .prepare('SELECT * FROM respuestas WHERE expediente_id = ? AND item_id = ?')
+    .get(expedienteId, itemId);
+  if (!r || r.estado !== 'aportado') return false;
+  db.prepare('UPDATE respuestas SET validado_at = ?, validado_por = ? WHERE id = ?').run(nowIso(), actor, r.id);
+  registrarAuditoria(expedienteId, actor, 'item_validado', `item ${itemId}`);
+  return true;
+}
+
+function quitarValidacion(expedienteId, itemId, actor) {
+  db.prepare('UPDATE respuestas SET validado_at = NULL, validado_por = NULL WHERE expediente_id = ? AND item_id = ?')
+    .run(expedienteId, itemId);
+  registrarAuditoria(expedienteId, actor, 'item_validacion_retirada', `item ${itemId}`);
+}
+
+function actualizarCodigoExpediente(id, codigo, actor) {
+  const c = codigo ? String(codigo).trim().toUpperCase() : null;
+  db.prepare('UPDATE expedientes SET codigo = ? WHERE id = ?').run(c, id);
+  registrarAuditoria(id, actor, 'codigo_actualizado', c);
+}
+
+// ---------- Empleados (cuentas individuales con rol) ----------
+const CAMPOS_EMPLEADO = 'id, email, nombre, rol, activo, debe_cambiar, created_at, created_by, last_login_at';
+
+function contarEmpleados() {
+  return Number(db.prepare('SELECT COUNT(*) AS n FROM empleados').get().n);
+}
+function listarEmpleados() {
+  return db.prepare(`SELECT ${CAMPOS_EMPLEADO} FROM empleados ORDER BY activo DESC, nombre`).all();
+}
+function getEmpleadoPorId(id) {
+  return db.prepare(`SELECT ${CAMPOS_EMPLEADO} FROM empleados WHERE id = ?`).get(id);
+}
+function getEmpleadoConHashPorEmail(email) {
+  return db.prepare('SELECT * FROM empleados WHERE email = ?').get(String(email || '').trim());
+}
+function getHashEmpleado(id) {
+  const r = db.prepare('SELECT pass_hash FROM empleados WHERE id = ?').get(id);
+  return r ? r.pass_hash : null;
+}
+function crearEmpleado({ email, nombre, rol, pass_hash, debe_cambiar = 1 }, actor) {
+  db.prepare(
+    'INSERT INTO empleados (email, nombre, rol, pass_hash, activo, debe_cambiar, created_at, created_by) VALUES (?, ?, ?, ?, 1, ?, ?, ?)'
+  ).run(String(email).trim(), String(nombre).trim(), rol, pass_hash, debe_cambiar ? 1 : 0, nowIso(), actor || null);
+  const id = Number(db.prepare('SELECT last_insert_rowid() AS id').get().id);
+  registrarAuditoria(0, actor || 'sistema', 'empleado_creado', `${email} (${rol})`);
+  return getEmpleadoPorId(id);
+}
+function actualizarEmpleado(id, { nombre, rol, activo }, actor) {
+  const e = getEmpleadoPorId(id);
+  if (!e) return null;
+  db.prepare('UPDATE empleados SET nombre = ?, rol = ?, activo = ? WHERE id = ?').run(
+    nombre != null ? String(nombre).trim() : e.nombre,
+    rol != null ? rol : e.rol,
+    activo != null ? (activo ? 1 : 0) : e.activo,
+    id
+  );
+  if (activo === false || activo === 0) cerrarSesionesEmpleado(id);
+  registrarAuditoria(0, actor, 'empleado_actualizado', `${e.email}: ${JSON.stringify({ nombre, rol, activo })}`);
+  return getEmpleadoPorId(id);
+}
+function cambiarPasswordEmpleado(id, pass_hash, { debe_cambiar = 0 } = {}, actor) {
+  db.prepare('UPDATE empleados SET pass_hash = ?, debe_cambiar = ? WHERE id = ?').run(pass_hash, debe_cambiar ? 1 : 0, id);
+  const e = getEmpleadoPorId(id);
+  registrarAuditoria(0, actor || (e && e.email) || 'sistema', debe_cambiar ? 'password_restablecida' : 'password_cambiada', e && e.email);
+}
+function contarAdminsActivos() {
+  return Number(db.prepare("SELECT COUNT(*) AS n FROM empleados WHERE rol = 'admin' AND activo = 1").get().n);
+}
+
+// ---------- Sesiones de empleado ----------
+function crearSesionEmpleado(empleadoId, tokenHash, horas, { ip, ua } = {}) {
+  const ahora = new Date();
+  const exp = new Date(ahora.getTime() + horas * 3600 * 1000);
+  db.prepare(
+    'INSERT INTO sesiones_empleado (token_hash, empleado_id, created_at, expires_at, ip, ua) VALUES (?, ?, ?, ?, ?, ?)'
+  ).run(tokenHash, empleadoId, ahora.toISOString(), exp.toISOString(), ip || null, (ua || '').slice(0, 300));
+  db.prepare('UPDATE empleados SET last_login_at = ? WHERE id = ?').run(ahora.toISOString(), empleadoId);
+}
+function getSesionEmpleado(tokenHash) {
+  const s = db
+    .prepare(
+      `SELECT s.id AS sesion_id, s.expires_at, e.id, e.email, e.nombre, e.rol, e.activo, e.debe_cambiar
+       FROM sesiones_empleado s JOIN empleados e ON e.id = s.empleado_id
+       WHERE s.token_hash = ?`
+    )
+    .get(tokenHash);
+  if (!s) return null;
+  if (s.expires_at < nowIso() || !s.activo) {
+    db.prepare('DELETE FROM sesiones_empleado WHERE id = ?').run(s.sesion_id);
+    return null;
+  }
+  return s;
+}
+function cerrarSesionEmpleado(tokenHash) {
+  db.prepare('DELETE FROM sesiones_empleado WHERE token_hash = ?').run(tokenHash);
+}
+function cerrarSesionesEmpleado(empleadoId, excepto) {
+  if (excepto) db.prepare('DELETE FROM sesiones_empleado WHERE empleado_id = ? AND token_hash <> ?').run(empleadoId, excepto);
+  else db.prepare('DELETE FROM sesiones_empleado WHERE empleado_id = ?').run(empleadoId);
+}
+
+// ---------- Acceso de clientes al portal ----------
+function expedientesPorEmail(email) {
+  return db
+    .prepare('SELECT * FROM expedientes WHERE lower(email) = lower(?) ORDER BY created_at DESC')
+    .all(String(email || '').trim());
+}
+function crearAccesoCliente(email, tokenHash, minutos, ip) {
+  const ahora = new Date();
+  db.prepare('INSERT INTO accesos_cliente (token_hash, email, created_at, expires_at, ip) VALUES (?, ?, ?, ?, ?)').run(
+    tokenHash, String(email).trim(), ahora.toISOString(), new Date(ahora.getTime() + minutos * 60000).toISOString(), ip || null
+  );
+}
+// Consume un enlace de acceso (un solo uso). Devuelve el email o null.
+function consumirAccesoCliente(tokenHash) {
+  const a = db.prepare('SELECT * FROM accesos_cliente WHERE token_hash = ?').get(tokenHash);
+  if (!a || a.used_at || a.expires_at < nowIso()) return null;
+  db.prepare('UPDATE accesos_cliente SET used_at = ? WHERE id = ?').run(nowIso(), a.id);
+  return a.email;
+}
+function crearSesionCliente(tokenHash, { email, expedienteId, horas, ip }) {
+  const ahora = new Date();
+  db.prepare(
+    'INSERT INTO sesiones_cliente (token_hash, email, expediente_id, created_at, expires_at, ip) VALUES (?, ?, ?, ?, ?, ?)'
+  ).run(tokenHash, email || null, expedienteId || null, ahora.toISOString(), new Date(ahora.getTime() + horas * 3600000).toISOString(), ip || null);
+}
+function getSesionCliente(tokenHash) {
+  const s = db.prepare('SELECT * FROM sesiones_cliente WHERE token_hash = ?').get(tokenHash);
+  if (!s) return null;
+  if (s.expires_at < nowIso()) {
+    db.prepare('DELETE FROM sesiones_cliente WHERE id = ?').run(s.id);
+    return null;
+  }
+  return s;
+}
+function cerrarSesionCliente(tokenHash) {
+  db.prepare('DELETE FROM sesiones_cliente WHERE token_hash = ?').run(tokenHash);
+}
+// Expedientes que puede ver una sesion de cliente: los de su email, o el
+// unico expediente al que entro con su enlace personal.
+function expedientesDeSesionCliente(s) {
+  if (s.expediente_id) {
+    const e = getExpedientePorId(s.expediente_id);
+    return e ? [e] : [];
+  }
+  return s.email ? expedientesPorEmail(s.email) : [];
+}
+function limpiarCaducados() {
+  const ahora = nowIso();
+  db.prepare('DELETE FROM sesiones_empleado WHERE expires_at < ?').run(ahora);
+  db.prepare('DELETE FROM sesiones_cliente WHERE expires_at < ?').run(ahora);
+  db.prepare('DELETE FROM accesos_cliente WHERE expires_at < ?').run(new Date(Date.now() - 7 * 86400000).toISOString());
+}
+
+// ---------- Sincronizacion desde el panel de cobros (claude.ai) ----------
+// El panel envia un resumen por cliente (fase, pagado, pendiente, proximos
+// pasos). Aqui solo se inserta o actualiza: nunca se borra nada.
+function guardarResumenPanel(filas, origen) {
+  let creados = 0;
+  let actualizados = 0;
+  const ts = nowIso();
+  const get = db.prepare('SELECT codigo FROM panel_resumen WHERE codigo = ?');
+  const ins = db.prepare('INSERT INTO panel_resumen (codigo, email, nombre, datos_json, actualizado_at) VALUES (?, ?, ?, ?, ?)');
+  const upd = db.prepare('UPDATE panel_resumen SET email = ?, nombre = ?, datos_json = ?, actualizado_at = ? WHERE codigo = ?');
+  db.exec('BEGIN');
+  try {
+    for (const f of filas) {
+      const codigo = String(f.codigo || '').trim().toUpperCase();
+      if (!codigo) continue;
+      const email = f.email ? String(f.email).trim() : null;
+      const nombre = f.nombre ? String(f.nombre).trim() : null;
+      const datos = JSON.stringify(f);
+      if (get.get(codigo)) {
+        upd.run(email, nombre, datos, ts, codigo);
+        actualizados += 1;
+      } else {
+        ins.run(codigo, email, nombre, datos, ts);
+        creados += 1;
+      }
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+  db.prepare('INSERT INTO sync_log (origen, recibidos, creados, actualizados, created_at) VALUES (?, ?, ?, ?, ?)').run(
+    origen || null, filas.length, creados, actualizados, ts
+  );
+  return { recibidos: filas.length, creados, actualizados, at: ts };
+}
+function ultimaSincronizacion() {
+  return db.prepare('SELECT * FROM sync_log ORDER BY id DESC LIMIT 1').get() || null;
+}
+function getResumenPanelDeExpediente(exp) {
+  let r = null;
+  if (exp.codigo) r = db.prepare('SELECT * FROM panel_resumen WHERE codigo = ?').get(String(exp.codigo).toUpperCase());
+  if (!r && exp.email) {
+    const porEmail = db.prepare('SELECT * FROM panel_resumen WHERE lower(email) = lower(?)').all(exp.email);
+    if (porEmail.length === 1) r = porEmail[0]; // solo si no hay ambiguedad
+  }
+  if (!r) return null;
+  try {
+    return { ...JSON.parse(r.datos_json), codigo: r.codigo, actualizado_at: r.actualizado_at };
+  } catch {
+    return null;
+  }
+}
+
+// ---------- Perfil privado del cliente ----------
+const PASOS_POR_FASE = {
+  documental: 'Reunir y subir la documentación pendiente. Cuando esté completa y validada, tu abogada empezará a redactar la demanda.',
+  redaccion_demanda: 'Tu abogada está redactando la demanda. Te avisaremos cuando se presente en el juzgado.',
+  demanda_presentada: 'La demanda está presentada. Ahora hay que esperar a que el juzgado la admita a trámite.',
+  proceso_en_marcha: 'El procedimiento está en marcha en el juzgado. Te informaremos de cada resolución.',
+  nombramiento_ac: 'El juzgado ha nombrado administración concursal. Puede que necesitemos información adicional.',
+  solicitud_epi: 'Se ha solicitado la exoneración del pasivo insatisfecho (EPI). Estamos a la espera de la resolución.',
+  concesion_exoneracion: 'Se ha concedido la exoneración. Te explicaremos los efectos y los siguientes trámites.',
+  denegacion: 'Tu abogada se pondrá en contacto contigo para explicarte la resolución y las opciones.',
+};
+
+function perfilCliente(exp) {
+  const progreso = calcularProgreso(exp.id);
+  const pendientes = [];
+  const enRevision = [];
+  const validados = [];
+  const aCorregir = [];
+  for (const b of progreso.bloques) {
+    for (const it of b.items) {
+      const r = it.respuesta;
+      const base = { bloque: b.nombre, etiqueta: it.etiqueta, tipo: it.tipo, obligatorio: !!it.obligatorio };
+      if (!r || r.estado === 'pendiente') {
+        if (it.obligatorio) pendientes.push(base);
+      } else if (r.estado === 'rechazado') {
+        aCorregir.push({ ...base, motivo: r.motivo_rechazo || '' });
+      } else if (r.validado_at) {
+        validados.push({ ...base, fecha: r.validado_at });
+      } else {
+        enRevision.push({ ...base, fecha: r.updated_at });
+      }
+    }
+  }
+  const fase = FASES.find((f) => f.value === exp.fase) || FASES[0];
+  const panel = getResumenPanelDeExpediente(exp);
+  const pasos = [];
+  if (aCorregir.length) pasos.push(`Corregir ${aCorregir.length} punto(s) que hemos devuelto con un motivo.`);
+  if (pendientes.length) pasos.push(`Aportar ${pendientes.length} punto(s) obligatorio(s) pendiente(s).`);
+  if (enRevision.length) pasos.push(`El equipo está revisando ${enRevision.length} punto(s) que ya has subido.`);
+  if (panel && Array.isArray(panel.proximos_pasos)) panel.proximos_pasos.forEach((p) => pasos.push(String(p)));
+  pasos.push(PASOS_POR_FASE[fase.value] || '');
+  return {
+    expediente: { id: exp.id, codigo: exp.codigo || (panel && panel.codigo) || null, nombre: exp.nombre, alta: exp.created_at },
+    fase: { value: fase.value, label: (panel && panel.fase) || fase.label },
+    documentacion: {
+      porcentajeAportado: progreso.porcentajeTotal,
+      porcentajeValidado: progreso.porcentajeValidado,
+      totalObligatorios: progreso.totalObligatorios,
+      aportados: progreso.completadosObligatorios,
+      validadosObligatorios: progreso.validadosObligatorios,
+      pendientes,
+      aCorregir,
+      enRevision,
+      validados,
+    },
+    pagos: panel
+      ? {
+          pagado: panel.pagado ?? null,
+          pendiente: panel.debe ?? null,
+          total: panel.total ?? null,
+          cuotasPendientes: panel.cuotas_pendientes ?? null,
+          proximaCuota: panel.proxima_cuota ?? null,
+          actualizado: panel.actualizado_at,
+        }
+      : null,
+    proximosPasos: pasos.filter(Boolean),
+  };
 }
 
 module.exports = {
@@ -641,4 +1014,32 @@ module.exports = {
   listarImpagos,
   marcarImpagoPagado,
   actualizarAvisoImpago,
+  validarRespuesta,
+  quitarValidacion,
+  actualizarCodigoExpediente,
+  contarEmpleados,
+  listarEmpleados,
+  getEmpleadoPorId,
+  getEmpleadoConHashPorEmail,
+  getHashEmpleado,
+  crearEmpleado,
+  actualizarEmpleado,
+  cambiarPasswordEmpleado,
+  contarAdminsActivos,
+  crearSesionEmpleado,
+  getSesionEmpleado,
+  cerrarSesionEmpleado,
+  cerrarSesionesEmpleado,
+  expedientesPorEmail,
+  crearAccesoCliente,
+  consumirAccesoCliente,
+  crearSesionCliente,
+  getSesionCliente,
+  cerrarSesionCliente,
+  expedientesDeSesionCliente,
+  limpiarCaducados,
+  guardarResumenPanel,
+  ultimaSincronizacion,
+  getResumenPanelDeExpediente,
+  perfilCliente,
 };

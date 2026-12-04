@@ -8,13 +8,36 @@
 </head>
 <body>
   <div id="gate" class="gate hidden">
-    <form id="gate-form" class="gate-card">
+    <!-- Entrada con cuenta individual -->
+    <form id="gate-form" class="gate-card hidden">
       <h1>Debify</h1>
-      <p class="muted">Introduce la clave de acceso al panel interno.</p>
-      <input type="password" id="gate-key" placeholder="Clave de administración" autocomplete="off" required />
+      <p class="muted">Entra con tu cuenta de empleado.</p>
+      <input type="email" id="gate-email" placeholder="Email" autocomplete="username" required />
+      <input type="password" id="gate-password" placeholder="Contraseña" autocomplete="current-password" required />
       <button type="submit">Entrar</button>
-      <p id="gate-error" class="error hidden"></p>
+      <p class="muted" style="font-size:.85rem">¿Has olvidado la contraseña? Pide a un administrador que te la restablezca.</p>
     </form>
+    <!-- Primera cuenta admin (solo cuando todavía no existe ninguna) -->
+    <form id="bootstrap-form" class="gate-card hidden">
+      <h1>Debify</h1>
+      <p class="muted">Todavía no hay cuentas. Crea la primera cuenta de administración con la clave actual del panel (ADMIN_KEY). Después, la clave única deja de dar acceso.</p>
+      <input type="password" id="bs-clave" placeholder="Clave de administración actual" autocomplete="off" required />
+      <input type="text" id="bs-nombre" placeholder="Tu nombre" required />
+      <input type="email" id="bs-email" placeholder="Tu email" autocomplete="username" required />
+      <input type="password" id="bs-password" placeholder="Contraseña (mín. 12, letras y números)" autocomplete="new-password" required />
+      <button type="submit">Crear cuenta admin</button>
+    </form>
+    <!-- Cambio obligatorio de contraseña provisional -->
+    <form id="password-form" class="gate-card hidden">
+      <h1>Debify</h1>
+      <p class="muted">Cambia tu contraseña<span id="pw-provisional"> provisional</span> para continuar.</p>
+      <input type="password" id="pw-actual" placeholder="Contraseña actual" autocomplete="current-password" required />
+      <input type="password" id="pw-nueva" placeholder="Nueva contraseña (mín. 12, letras y números)" autocomplete="new-password" required />
+      <input type="password" id="pw-nueva2" placeholder="Repite la nueva contraseña" autocomplete="new-password" required />
+      <button type="submit">Guardar contraseña</button>
+      <button type="button" id="pw-cancelar" class="btn-link hidden">Cancelar</button>
+    </form>
+    <p id="gate-error" class="error hidden" style="text-align:center"></p>
   </div>
 
   <div id="app" class="app hidden">
@@ -29,7 +52,7 @@
           </div>
           <div class="sidebar-seccion">
             <div class="sidebar-titulo">Cobros</div>
-            <button class="nav-btn" data-view="impagados">💸 Impagados</button>
+            <button class="nav-btn" data-view="impagados" data-permiso="impagos.ver">💸 Impagados</button>
           </div>
           <div class="sidebar-seccion">
             <div class="sidebar-titulo">Próximamente</div>
@@ -37,7 +60,14 @@
             <button class="nav-btn nav-btn-disabled" disabled title="Próximamente">📈 Ventas</button>
           </div>
           <div class="sidebar-seccion sidebar-seccion-final">
+            <button class="nav-btn" data-view="empleados" data-permiso="empleados">👥 Empleados y accesos</button>
             <button class="nav-btn" data-view="config">⚙️ Configuración del checklist</button>
+            <div class="sesion-usuario">
+              <div id="sesion-nombre"></div>
+              <div class="muted" id="sesion-rol"></div>
+              <button class="btn-link" id="btn-cambiar-password" style="margin:0">Cambiar contraseña</button>
+              <button class="btn-link" id="btn-logout" style="margin:0">Cerrar sesión</button>
+            </div>
           </div>
         </nav>
       </aside>
@@ -113,6 +143,20 @@
         <section id="view-detalle" class="view hidden">
           <button class="btn-link" id="btn-volver">← Volver</button>
           <div id="detalle-contenido"></div>
+        </section>
+
+        <!-- VISTA: EMPLEADOS (solo admin) -->
+        <section id="view-empleados" class="view hidden">
+          <div class="view-header">
+            <h2>Empleados y accesos</h2>
+            <button id="btn-nuevo-empleado" class="btn-primary">+ Nueva cuenta</button>
+          </div>
+          <p class="muted">Cada persona entra con su email y su contraseña. Roles: <b>Administración</b> (todo, incluidas cuentas y configuración), <b>Ventas</b> (altas, fichas, propuestas, ver impagados), <b>Documental</b> (altas, revisar y validar documentos, recordatorios), <b>Abogados</b> (fichas, fases, revisar y validar documentos, ver impagados). Todo lo que hace cada cuenta queda registrado con su email.</p>
+          <table class="tabla">
+            <thead><tr><th>Nombre</th><th>Email</th><th>Rol</th><th>Estado</th><th>Último acceso</th><th></th></tr></thead>
+            <tbody id="tabla-empleados"></tbody>
+          </table>
+          <p class="muted" id="sync-estado" style="margin-top:1rem"></p>
         </section>
 
         <!-- VISTA: CONFIGURACIÓN DEL CHECKLIST -->

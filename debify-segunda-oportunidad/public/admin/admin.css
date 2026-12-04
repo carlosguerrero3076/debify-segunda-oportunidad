@@ -163,3 +163,11 @@ main { flex: 1; padding: 2rem; max-width: 980px; }
 .modal label { display: block; font-size: .85rem; color: var(--gris); margin: .75rem 0 .25rem; }
 .modal input, .modal textarea { width: 100%; padding: .55rem .7rem; border: 1px solid var(--borde); border-radius: 8px; font-size: .95rem; }
 .modal-acciones { display: flex; justify-content: flex-end; gap: .6rem; margin-top: 1.5rem; }
+
+/* --- Cuentas de empleados --- */
+.hidden { display: none !important; }
+.sesion-usuario { margin-top: .75rem; font-size: .85rem; display: flex; flex-direction: column; gap: .2rem; align-items: flex-start; }
+.estado-dot.validado { background: #1d4ed8; }
+.btn-validar { background: #e8f0fe; color: #1d4ed8; border: 1px solid #1d4ed8; border-radius: 8px; padding: .3rem .6rem; cursor: pointer; font-size: .85rem; }
+.item-validado { font-size: .8rem; color: #1d4ed8; }
+.pw-box { font-family: ui-monospace, monospace; font-size: 1.1rem; padding: .6rem; background: #f3f4f6; border-radius: 8px; text-align: center; user-select: all; }

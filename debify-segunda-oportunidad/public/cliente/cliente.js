@@ -178,3 +178,16 @@ function fileToBase64(file) {
     reader.readAsDataURL(file);
   });
 }
+
+// Enlace a la área privada (fase, documentos validados, pagos y próximos
+// pasos): abre una sesión limitada a este expediente y va al portal.
+document.getElementById('link-area-privada')?.addEventListener('click', async (e) => {
+  e.preventDefault();
+  const res = await fetch('/api/portal/desde-enlace', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'debify' },
+    body: JSON.stringify({ token }),
+  });
+  if (res.ok) location.href = '/portal/';
+});

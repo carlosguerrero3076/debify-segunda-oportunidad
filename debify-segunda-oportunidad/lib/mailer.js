@@ -38,9 +38,13 @@ function registrarLog(to, subject, body, extra) {
   }
 }
 
-async function enviarEmail({ to, subject, body }) {
+// "sensible: true" -> el cuerpo no se copia en data/emails.log (p. ej. los
+// enlaces de acceso de un solo uso al portal del cliente).
+async function enviarEmail({ to, subject, body, sensible = false }) {
+  // (En modo simulado, sin RESEND_API_KEY, sí se registra para poder probar.)
+  const bodyLog = sensible && RESEND_API_KEY ? '[contenido omitido en el registro: incluye un enlace de acceso]' : body;
   if (!RESEND_API_KEY) {
-    registrarLog(to, subject, body, '(SIMULADO: falta RESEND_API_KEY)');
+    registrarLog(to, subject, bodyLog, '(SIMULADO: falta RESEND_API_KEY)');
     console.log(`\n📧  [EMAIL SIMULADO, sin RESEND_API_KEY] → ${to}\n    Asunto: ${subject}\n`);
     return { simulado: true };
   }
@@ -64,16 +68,16 @@ async function enviarEmail({ to, subject, body }) {
 
     if (!res.ok) {
       const detalle = `(ERROR Resend ${res.status}: ${JSON.stringify(data)})`;
-      registrarLog(to, subject, body, detalle);
+      registrarLog(to, subject, bodyLog, detalle);
       console.error(`\n📧  [EMAIL FALLIDO] → ${to}\n    ${detalle}\n`);
       return { simulado: false, error: data };
     }
 
-    registrarLog(to, subject, body, `(ENVIADO, id Resend: ${data.id})`);
+    registrarLog(to, subject, bodyLog, `(ENVIADO, id Resend: ${data.id})`);
     console.log(`\n📧  [EMAIL ENVIADO] → ${to}  (id: ${data.id})\n`);
     return { simulado: false, id: data.id };
   } catch (err) {
-    registrarLog(to, subject, body, `(ERROR de red: ${err.message})`);
+    registrarLog(to, subject, bodyLog, `(ERROR de red: ${err.message})`);
     console.error(`\n📧  [EMAIL FALLIDO] → ${to}\n    Error de red: ${err.message}\n`);
     return { simulado: false, error: err.message };
   }
