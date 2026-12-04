@@ -182,6 +182,9 @@ try {
 try {
   db.exec('ALTER TABLE expedientes ADD COLUMN completa_cliente_enviado_at TEXT');
 } catch (err) {}
+try {
+  db.exec('ALTER TABLE expedientes ADD COLUMN dropbox_subido_at TEXT');
+} catch (err) {}
 
 // --- Cuentas de empleados, sesiones, acceso de clientes y sincronizacion ---
 db.exec(`

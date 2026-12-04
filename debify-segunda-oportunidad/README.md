@@ -173,6 +173,7 @@ email si es único.
 | `BASE_URL` | URL pública (https) — activa cookies `Secure` y HSTS |
 | `SYNC_KEY` | clave larga aleatoria para la sincronización del panel |
 | `SYNC_ORIGINS` | orígenes del navegador permitidos para la sincronización (CORS), separados por comas |
+| `DROPBOX_APP_KEY`, `DROPBOX_APP_SECRET`, `DROPBOX_REFRESH_TOKEN` | app de Dropbox (carpeta de aplicación). Con las tres, al llegar un expediente al 100 % validado se suben sus documentos a `/Expedientes/<id> - <nombre>/` (una sola vez; si falla, se reintenta cada hora). `DROPBOX_CARPETA` cambia la carpeta raíz |
 | `PERMITIR_CLAVE_ADMIN` | `1` solo durante la transición; por defecto desactivado |
 
 ### Avisos al cliente por % validado (diciembre 2026)

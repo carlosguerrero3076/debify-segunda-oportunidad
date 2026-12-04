@@ -25,6 +25,7 @@
 // El recordatorio de 48 h (scripts/enviar-recordatorios.js) no cambia.
 
 const db = require('../db');
+const dropbox = require('./dropbox');
 const mailer = require('./mailer'); // (se llama como mailer.enviarEmail para poder simularlo en las pruebas)
 
 const HITOS = [25, 50, 75, 90];
@@ -113,6 +114,11 @@ async function comprobarAvisosValidacion(expedienteId) {
   const progreso = db.calcularProgreso(exp.id);
   const pct = progreso.porcentajeValidado;
   const enviados = leerHitos(exp);
+  // Documental completa (100 % validado): subida automática a Dropbox (una sola vez,
+  // sin bloquear la validación; si falla se reintenta en el repaso horario).
+  if (pct >= 100 && progreso.totalObligatorios && dropbox.configurado() && !exp.dropbox_subido_at) {
+    dropbox.subirExpedienteCompleto(exp.id).catch((err) => console.error(`Dropbox (expediente ${exp.id}):`, err.message));
+  }
   const decision = decidirAviso(pct, enviados, !!exp.completa_cliente_enviado_at, progreso.totalObligatorios);
   if (!decision) return null;
 
