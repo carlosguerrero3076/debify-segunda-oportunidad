@@ -562,6 +562,7 @@ async function cargarDocumental() {
         <td data-label="Expediente"><div><strong>${escapeHtml(exp.nombre)}</strong>${exp.codigo ? `<small>${escapeHtml(exp.codigo)}</small>` : ''}</div></td>
         <td data-label="Checklist"><div>${total ? metrica(aportados,total,'aportado','doc-subido')+metrica(validados,total,'validado','doc-validado') : '<span>Sin requisitos obligatorios</span>'}</div></td>
         <td data-label="Seguimiento"><div>${espera>0 ? `<span class="doc-senal exp-amber">${espera} ${espera===1?'requisito':'requisitos'} por revisar por Debify</span>` : `<span class="doc-senal ${estado==='completos'?'exp-green':'exp-doc'}">${estados[estado][0]}</span>`}</div></td>
+        <td data-label="Subidas a Debify"><span class="doc-ultima-subida">${Number.isInteger(exp.diasSinSubirDebify) && exp.diasSinSubirDebify >= 0 ? `${exp.diasSinSubirDebify} ${exp.diasSinSubirDebify === 1 ? 'día' : 'días'} sin subir` : 'Sin subida registrada'}</span></td>
         <td data-label="Fase"><div><span class="badge badge-fase">${escapeHtml(etiquetaFase(exp.fase,fases))}</span><small>${badgeEstado(exp.estado)}</small></div></td>
         <td><button type="button" class="btn-secondary" data-id="${Number(exp.id)}" aria-label="Abrir checklist de ${escapeHtml(exp.nombre)}">Abrir checklist</button></td></tr>`).join('');
     };
