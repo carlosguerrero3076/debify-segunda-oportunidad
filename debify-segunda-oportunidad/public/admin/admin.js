@@ -6,8 +6,10 @@ try { localStorage.removeItem('debify_admin_key'); } catch (e) {}
 // Los fragmentos no llegan al servidor. Quitamos el token de la barra
 // de direcciones inmediatamente y solo lo conservamos en memoria.
 const fragmento = new URLSearchParams(location.hash.slice(1));
-let TOKEN_RESTABLECER = fragmento.get('restablecer');
-const ES_ENLACE_RESTABLECER = fragmento.has('restablecer');
+const ES_ALTA = fragmento.has('activar');
+let TOKEN_RESTABLECER = ES_ALTA ? fragmento.get('activar') : fragmento.get('restablecer');
+const ES_ENLACE_RESTABLECER = ES_ALTA || fragmento.has('restablecer');
+if (ES_ALTA) document.querySelector('#restablecer-form h1').textContent='Activa tu cuenta de Debify';
 if (ES_ENLACE_RESTABLECER || new URLSearchParams(location.search).get('key')) {
   history.replaceState({}, '', location.pathname);
 }
@@ -226,10 +228,11 @@ async function cargarEmpleados() {
           .join('')}</select></td>
         <td>${e.activo ? (e.debe_cambiar ? 'Activa · pendiente de cambiar contraseña' : 'Activa') : '<span style="color:#b3261e">Desactivada</span>'}</td>
         <td>${e.last_login_at ? fmtFechaHora(e.last_login_at) : '—'}</td>
-        <td style="white-space:nowrap">
+        <td><div style="display:flex; flex-wrap:wrap; gap:.3rem">
+          ${e.activo && e.debe_cambiar && !e.last_login_at ? `<button class="btn-secondary emp-invitar" data-id="${e.id}">Enviar invitación</button>` : ''}
           <button class="btn-secondary emp-reset" data-id="${e.id}">Restablecer contraseña</button>
           <button class="${e.activo ? 'btn-danger' : 'btn-secondary'} emp-activo" data-id="${e.id}" data-activo="${e.activo ? 0 : 1}">${e.activo ? 'Desactivar' : 'Reactivar'}</button>
-        </td>
+        </div></td>
       </tr>`
     )
     .join('');
@@ -255,6 +258,16 @@ async function cargarEmpleados() {
       cargarEmpleados();
     })
   );
+  tbody.querySelectorAll('.emp-invitar').forEach((b)=>b.addEventListener('click',async()=>{
+    const destino=b.closest('tr').children[1].textContent;
+    if (!confirm(`¿Enviar el enlace de activación a ${destino}?`)) return;
+    b.disabled=true;
+    try {
+      const { invitacion } = await api(`/empleados/${b.dataset.id}/invitar`, { method:'POST', body:'{}' });
+      mostrarEstadoInvitacion(destino, invitacion, false);
+    } catch (err) { alert(err.message); }
+    finally { b.disabled=false; }
+  }));
   tbody.querySelectorAll('.emp-reset').forEach((b) =>
     b.addEventListener('click', async () => {
       if (!confirm('¿Generar una contraseña provisional nueva? La actual dejará de valer y se cerrarán sus sesiones.')) return;
@@ -283,17 +296,31 @@ function mostrarPasswordProvisional(pw) {
   document.getElementById('modal-ok').addEventListener('click', cerrarModal);
 }
 
+function mostrarEstadoInvitacion(destino, invitacion, creada) {
+  const mensajes = {
+    aceptado: 'El proveedor de correo ha aceptado el envío. Esto no confirma que haya llegado a la bandeja de entrada.',
+    enlace_vigente: 'Ya hay un enlace vigente. No se ha enviado otro correo. Pide a la persona que revise su bandeja y el correo no deseado.',
+    fallo: 'No se ha enviado el correo. Puedes volver a intentarlo con «Enviar invitación».',
+    no_configurado: 'El envío de invitaciones no está configurado.',
+    limite: 'No se ha enviado otro correo. Espera antes de volver a intentarlo.',
+    no_aplica: 'Esta cuenta ya no está pendiente de su primer acceso.',
+  };
+  abrirModal(`<h3>${creada ? 'Cuenta creada' : 'Invitación de equipo'}</h3><p>Destinatario: <b>${escapeHtml(destino)}</b></p><p role="status">${mensajes[invitacion.estado] || 'No he podido confirmar el estado del envío.'}</p>${invitacion.referencia ? `<p class="muted">Referencia del envío: ${escapeHtml(invitacion.referencia)}</p>` : ''}<div class="modal-acciones"><button class="btn-primary" id="modal-ok">Hecho</button></div>`);
+  document.getElementById('modal-ok').addEventListener('click', cerrarModal);
+}
+
 document.getElementById('btn-nuevo-empleado').addEventListener('click', async () => {
   const { roles } = await api('/empleados');
   abrirModal(`
-    <h3>Nueva cuenta de empleado</h3>
+    <h3>Invitar al panel de equipo</h3>
+    <p>Comprueba el email y el rol. Se enviará un enlace para que la persona elija su contraseña.</p>
     <form id="form-nuevo-empleado">
       <label>Nombre<input name="nombre" required /></label>
       <label>Email<input name="email" type="email" required /></label>
       <label>Rol<select name="rol">${Object.entries(roles).map(([k, v]) => `<option value="${k}">${escapeHtml(v)}</option>`).join('')}</select></label>
       <div class="modal-acciones">
         <button type="button" class="btn-secondary" id="modal-cancelar">Cancelar</button>
-        <button type="submit" class="btn-primary">Crear cuenta</button>
+        <button type="submit" class="btn-primary">Crear cuenta y enviar invitación</button>
       </div>
     </form>
   `);
@@ -301,15 +328,18 @@ document.getElementById('btn-nuevo-empleado').addEventListener('click', async ()
   document.getElementById('form-nuevo-empleado').addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
+    const boton=e.target.querySelector('[type=submit]');
+    boton.disabled=true;
     try {
-      const { passwordProvisional } = await api('/empleados', {
+      const { empleado, invitacion } = await api('/empleados', {
         method: 'POST',
         body: JSON.stringify({ nombre: fd.get('nombre'), email: fd.get('email'), rol: fd.get('rol') }),
       });
-      mostrarPasswordProvisional(passwordProvisional);
+      mostrarEstadoInvitacion(empleado.email, invitacion, true);
       cargarEmpleados();
     } catch (err) {
       alert(err.message);
+      boton.disabled=false;
     }
   });
 });
@@ -320,6 +350,8 @@ document.querySelectorAll('.nav-btn').forEach((btn) => {
 });
 
 function cargarVista(nombre) {
+  if (nombre !== 'propuestas') { ++cargaVistaPropuestas; document.getElementById('contenido-propuestas').replaceChildren(); }
+  else document.getElementById('detalle-contenido').replaceChildren();
   document.querySelectorAll('.view').forEach((v) => v.classList.add('hidden'));
   document.querySelectorAll('.nav-btn').forEach((b) => b.classList.remove('active'));
   document.getElementById(`view-${nombre}`)?.classList.remove('hidden');
@@ -327,6 +359,7 @@ function cargarVista(nombre) {
 
   if (nombre === 'expedientes') cargarExpedientes();
   if (nombre === 'documental') cargarDocumental();
+  if (nombre === 'propuestas' && puede('propuestas')) cargarVistaPropuestas();
   if (nombre === 'impagados') cargarImpagados();
   if (nombre === 'config') cargarConfig();
   if (nombre === 'empleados') cargarEmpleados();
@@ -365,38 +398,47 @@ function etiquetaFase(valor, fases) {
 }
 
 async function cargarExpedientes() {
-  const [{ expedientes }, fases] = await Promise.all([api('/expedientes'), obtenerFases()]);
   const tbody = document.getElementById('tabla-expedientes');
   const vacio = document.getElementById('expedientes-vacio');
-
-  if (expedientes.length === 0) {
-    tbody.innerHTML = '';
-    vacio.classList.remove('hidden');
-    return;
-  }
-  vacio.classList.add('hidden');
-
-  tbody.innerHTML = expedientes
-    .map(
-      (exp) => `
-    <tr data-id="${exp.id}" class="fila-expediente" style="cursor:pointer">
-      <td>${escapeHtml(exp.nombre)}</td>
-      <td>${escapeHtml(exp.email)}</td>
-      <td>${escapeHtml(exp.abogado || '—')}</td>
-      <td><span class="badge badge-fase">${escapeHtml(etiquetaFase(exp.fase, fases))}</span></td>
-      <td>${fmtFecha(exp.created_at)}</td>
-      <td><button class="btn-secondary" data-id="${exp.id}" data-origen="expedientes">Ver</button></td>
-    </tr>`
-    )
-    .join('');
-
-  tbody.querySelectorAll('tr, button').forEach((el) => {
-    el.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const id = el.dataset.id || el.closest('tr')?.dataset.id;
-      if (id) abrirDetalle(Number(id), 'expedientes');
-    });
-  });
+  const buscar = document.getElementById('exp-buscar');
+  const selector = document.getElementById('exp-fase');
+  const resumen = document.getElementById('resumen-expedientes');
+  const recuento = document.getElementById('exp-recuento');
+  const fasePrev = selector.value;
+  recuento.textContent = 'Cargando expedientes…';
+  let expedientes, fases;
+  try { [{ expedientes }, fases] = await Promise.all([api('/expedientes'), obtenerFases()]); }
+  catch { recuento.textContent = 'No se pudo cargar la lista. Vuelve a abrir Expedientes.'; return; }
+  selector.replaceChildren(new Option('Todas las fases',''));
+  for (const f of fases) selector.add(new Option(f.label,f.value));
+  selector.value = fases.some(f => f.value === fasePrev) ? fasePrev : '';
+  const tonos = { documental:'doc', redaccion_demanda:'amber', demanda_presentada:'blue', proceso_en_marcha:'purple', nombramiento_ac:'purple', solicitud_epi:'blue', concesion_exoneracion:'green', denegacion:'red' };
+  const tarjetas = [ ['Total de expedientes',expedientes.length,'blue'], ['En fase documental',expedientes.filter(e=>e.fase==='documental').length,'doc'], ['Con exoneración concedida',expedientes.filter(e=>e.fase==='concesion_exoneracion').length,'green'] ];
+  resumen.innerHTML = tarjetas.map(([label,n,tono]) => `<article class="exp-tarjeta exp-${tono}"><span>${label}</span><strong>${n.toLocaleString('es-ES')}</strong></article>`).join('');
+  const normalizar = (v) => String(v ?? '').toLocaleLowerCase('es').normalize('NFD').replace(/\p{Diacritic}/gu,'');
+  const pintar = () => {
+    const q = normalizar(buscar.value.trim());
+    const filas = expedientes.filter(e => (!selector.value || e.fase===selector.value) && [e.nombre,e.email,e.codigo].some(d=>normalizar(d).includes(q)));
+    recuento.textContent = `${filas.length} de ${expedientes.length} expedientes`;
+    vacio.classList.toggle('hidden', filas.length>0);
+    vacio.textContent = expedientes.length ? 'No hay expedientes con estos filtros.' : 'Todavía no hay expedientes.';
+    tbody.innerHTML = filas.map(exp => `
+      <tr data-id="${exp.id}" class="fila-expediente">
+        <td data-label="Cliente"><strong>${escapeHtml(exp.nombre)}</strong>${exp.codigo ? `<small>${escapeHtml(exp.codigo)}</small>` : ''}</td>
+        <td data-label="Email">${escapeHtml(exp.email)}</td>
+        <td data-label="Abogado">${escapeHtml(exp.abogado || 'Sin asignar')}</td>
+        <td data-label="Fase"><span class="exp-fase-chip exp-${tonos[exp.fase] || 'doc'}">${escapeHtml(etiquetaFase(exp.fase,fases))}</span></td>
+        <td data-label="Alta">${fmtFecha(exp.created_at)}</td>
+        <td><button class="btn-secondary" data-id="${exp.id}" data-origen="expedientes" aria-label="Ver expediente de ${escapeHtml(exp.nombre)}">Ver</button></td>
+      </tr>`).join('');
+  };
+  tbody.onclick = (e) => {
+    const id = e.target.closest('tr[data-id]')?.dataset.id;
+    if (id) abrirDetalle(Number(id), 'expedientes');
+  };
+  buscar.oninput = pintar;
+  selector.onchange = pintar;
+  pintar();
 }
 
 // ---------------------------------------------------------------------
@@ -740,50 +782,7 @@ async function renderDetalle(id) {
     renderDetalle(id);
   });
 
-  const selectTipoPropuesta = document.getElementById('select-tipo-propuesta');
-  if (selectTipoPropuesta) {
-    const contDetalle = cont;
-    actualizarCamposPlantilla(contDetalle);
-    selectTipoPropuesta.addEventListener('change', () => actualizarCamposPlantilla(contDetalle));
-    contDetalle.querySelectorAll('input[name="p_forma_pago"]').forEach((r) => {
-      r.addEventListener('change', () => actualizarCamposPlantilla(contDetalle));
-    });
-    document.getElementById('btn-generar-propuesta')?.addEventListener('click', () => {
-      const form = document.getElementById('form-propuesta');
-      const datos = leerDatosFormularioPropuesta(form, expediente);
-      const tipo = selectTipoPropuesta.value;
-      let texto = '';
-      if (tipo === 'segunda_oportunidad') texto = generarTextoSegundaOportunidad(datos);
-      else if (tipo === 'concurso_empresa') texto = generarTextoConcursoEmpresa(datos);
-      document.getElementById('textarea-propuesta').value = texto;
-    });
-  }
-
-  document.getElementById('form-propuesta')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const fd = new FormData(e.target);
-    const texto = (fd.get('texto') || '').toString().trim();
-    const tipo = (fd.get('tipo') || '').toString();
-    if (!texto) return;
-    const btn = e.target.querySelector('button[type=submit]');
-    btn.disabled = true;
-    btn.textContent = 'Enviando...';
-    try {
-      const { link } = await api(`/expedientes/${id}/propuestas`, { method: 'POST', body: JSON.stringify({ texto, tipo }) });
-      await renderDetalle(id);
-      abrirModal(`
-        <h3>Propuesta enviada</h3>
-        <p>Se ha enviado un email al cliente con este enlace para que la lea y la acepte:</p>
-        <input type="text" readonly value="${link}" onclick="this.select()" />
-        <div class="modal-acciones"><button class="btn-primary" id="modal-ok">Entendido</button></div>
-      `);
-      document.getElementById('modal-ok').addEventListener('click', cerrarModal);
-    } catch (err) {
-      alert('Error: ' + err.message);
-      btn.disabled = false;
-      btn.textContent = 'Enviar propuesta al cliente';
-    }
-  });
+  vincularFormularioPropuesta(cont, id, expediente, () => renderDetalle(id));
 
   document.getElementById('form-impago')?.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1115,6 +1114,95 @@ function actualizarCamposPlantilla(cont) {
   cont.querySelector('#campos-forma-pronto').classList.toggle('hidden', formaPago !== 'pronto');
 }
 
+let cargaVistaPropuestas = 0;
+async function cargarVistaPropuestas() {
+  const turno = ++cargaVistaPropuestas;
+  const estado = document.getElementById('estado-propuestas');
+  const cont = document.getElementById('contenido-propuestas');
+  const selector = document.getElementById('elegir-expediente-propuesta');
+  const buscar = document.getElementById('buscar-expediente-propuesta');
+  selector.disabled = true;
+  cont.replaceChildren();
+  estado.textContent = 'Cargando expedientes…';
+  try {
+    const { expedientes } = await api('/expedientes');
+    if (turno !== cargaVistaPropuestas) return;
+    const mostrarResultados = () => {
+      const filtro = buscar.value.trim().toLocaleLowerCase('es');
+      const fil = expedientes.filter(e => [e.nombre,e.codigo,e.email].some(x=>String(x || '').toLocaleLowerCase('es').includes(filtro)));
+      selector.replaceChildren(new Option('Selecciona un expediente',''));
+      for (const e of fil.slice(0,100)) selector.add(new Option([e.codigo,e.nombre,e.email].filter(Boolean).join(' · '),e.id));
+      selector.disabled = !fil.length;
+      cont.replaceChildren();
+      estado.textContent = fil.length > 100 ? 'Afina la búsqueda para encontrar el expediente.' : fil.length ? '' : 'No hay expedientes que coincidan.';
+    };
+    const abrir = async () => {
+      const id = Number(selector.value);
+      cont.replaceChildren();
+      if (!id) return;
+      try {
+        const [{ expediente }, { propuestas }] = await Promise.all([api(`/expedientes/${id}`),api(`/expedientes/${id}/propuestas`)]);
+        if (turno !== cargaVistaPropuestas || Number(selector.value) !== id) return;
+        estado.textContent = '';
+        cont.innerHTML = `<p class="muted">Destinatario: <strong>${escapeHtml(expediente.email)}</strong></p>${renderPropuestas(propuestas, expediente)}`;
+        vincularFormularioPropuesta(cont,id,expediente,abrir);
+      } catch (err) { if (Number(selector.value)===id) estado.textContent = err.message; }
+    };
+    buscar.oninput = mostrarResultados;
+    selector.onchange = abrir;
+    mostrarResultados();
+  } catch (err) { if (turno===cargaVistaPropuestas) estado.textContent = err.message; }
+}
+
+function vincularFormularioPropuesta(cont, id, expediente, alEnviar) {
+  if (!puede('propuestas')) return;
+  const selectTipoPropuesta = cont.querySelector('#select-tipo-propuesta');
+  if (selectTipoPropuesta) {
+    const contDetalle = cont;
+    actualizarCamposPlantilla(contDetalle);
+    selectTipoPropuesta.addEventListener('change', () => actualizarCamposPlantilla(contDetalle));
+    contDetalle.querySelectorAll('input[name="p_forma_pago"]').forEach((r) => {
+      r.addEventListener('change', () => actualizarCamposPlantilla(contDetalle));
+    });
+    cont.querySelector('#btn-generar-propuesta')?.addEventListener('click', () => {
+      const form = cont.querySelector('#form-propuesta');
+      const datos = leerDatosFormularioPropuesta(form, expediente);
+      const tipo = selectTipoPropuesta.value;
+      let texto = '';
+      if (tipo === 'segunda_oportunidad') texto = generarTextoSegundaOportunidad(datos);
+      else if (tipo === 'concurso_empresa') texto = generarTextoConcursoEmpresa(datos);
+      cont.querySelector('#textarea-propuesta').value = texto;
+    });
+  }
+
+  cont.querySelector('#form-propuesta')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const texto = (fd.get('texto') || '').toString().trim();
+    const tipo = (fd.get('tipo') || '').toString();
+    if (!texto) return;
+    const btn = e.target.querySelector('button[type=submit]');
+    if (!window.confirm(`Enviar esta propuesta a ${expediente.email}?`)) return;
+    btn.disabled = true;
+    btn.textContent = 'Enviando...';
+    try {
+      const { link } = await api(`/expedientes/${id}/propuestas`, { method: 'POST', body: JSON.stringify({ texto, tipo }) });
+      await alEnviar();
+      abrirModal(`
+        <h3>Propuesta registrada</h3>
+        <p>El sistema ha intentado enviar el correo. Este es el enlace para leer y aceptar la propuesta; no confirma la entrega:</p>
+        <input type="text" readonly value="${escapeHtml(link)}" onclick="this.select()" />
+        <div class="modal-acciones"><button class="btn-primary" id="modal-ok">Entendido</button></div>
+      `);
+      document.getElementById('modal-ok').addEventListener('click', cerrarModal);
+    } catch (err) {
+      alert('Error: ' + err.message);
+      btn.disabled = false;
+      btn.textContent = 'Enviar propuesta al cliente';
+    }
+  });
+}
+
 function renderPropuestas(propuestas, expediente) {
   return `
     <div class="bloque-card">
@@ -1378,4 +1466,4 @@ if (ES_ENLACE_RESTABLECER) {
   if (valido) document.getElementById('restablecer-nueva').focus();
 } else {
   intentarEntrar();
-}
+  }

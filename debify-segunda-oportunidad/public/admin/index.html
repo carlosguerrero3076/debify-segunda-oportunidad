@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Debify · Panel interno</title>
 <link rel="stylesheet" href="/admin/admin.css?v=recuperacion-1" />
+  <link rel="stylesheet" href="/admin/expedientes.css?v=1" />
 </head>
 <body>
   <div id="gate" class="gate hidden">
@@ -70,6 +71,7 @@
             <div class="sidebar-titulo">Casos</div>
             <button class="nav-btn active" data-view="expedientes">📋 Expedientes</button>
             <button class="nav-btn" data-view="documental">📄 Documental</button>
+            <button class="nav-btn" data-view="propuestas" data-permiso="propuestas">Propuestas de honorarios</button>
           </div>
           <div class="sidebar-seccion">
             <div class="sidebar-titulo">Cobros</div>
@@ -94,13 +96,33 @@
       </aside>
 
       <main>
+        <section id="view-propuestas" class="view hidden">
+          <div class="view-header"><h2>Propuestas de honorarios</h2></div>
+          <p class="muted">Prepara, envía y consulta propuestas por expediente. La opción actual registra la aceptación online; no emite un PDF firmado.</p>
+          <div class="bloque-card form-comentario">
+            <label for="buscar-expediente-propuesta">Buscar por nombre, código o correo</label>
+            <input id="buscar-expediente-propuesta" type="search" autocomplete="off" />
+            <label for="elegir-expediente-propuesta">Expediente</label>
+            <select id="elegir-expediente-propuesta"><option value="">Selecciona un expediente</option></select>
+            <p id="estado-propuestas" class="muted" role="status"></p>
+          </div>
+          <div id="contenido-propuestas"></div>
+        </section>
+
         <!-- VISTA: LISTADO GENERAL DE EXPEDIENTES (alta y datos del caso) -->
         <section id="view-expedientes" class="view">
-          <div class="view-header">
-            <h2>Expedientes</h2>
+          <header class="exp-hero">
+            <div><p class="exp-kicker">Debify · gestión de casos</p><h2>Expedientes</h2>
+              <p>Consulta los casos y sigue cómo avanzan desde Documental.</p></div>
             <button id="btn-nuevo-expediente" class="btn-primary">+ Nuevo expediente</button>
-          </div>
-          <p class="muted">Aquí se dan de alta los casos. En cuanto se crea un expediente, aparece también en la pestaña "Documental" para empezar a recopilar la documentación.</p>
+          </header>
+          <div class="exp-resumen" id="resumen-expedientes" aria-label="Resumen de expedientes"></div>
+          <div class="exp-lista">
+            <div class="exp-filtros">
+              <label>Buscar expediente <input id="exp-buscar" type="search" placeholder="Nombre, correo o código" autocomplete="off" /></label>
+              <label>Fase <select id="exp-fase"><option value="">Todas las fases</option></select></label>
+            </div>
+            <p class="exp-recuento" id="exp-recuento" role="status"></p>
           <table class="tabla">
             <thead>
               <tr>
@@ -114,7 +136,8 @@
             </thead>
             <tbody id="tabla-expedientes"></tbody>
           </table>
-          <p id="expedientes-vacio" class="muted hidden">Todavía no hay expedientes. Crea el primero con el botón de arriba.</p>
+            <p id="expedientes-vacio" class="muted hidden">No se encontraron expedientes.</p>
+          </div>
         </section>
 
         <!-- VISTA: DOCUMENTAL (seguimiento de la recopilación de documentos) -->
@@ -201,6 +224,6 @@
     <div class="modal" id="modal"></div>
   </div>
 
-  <script src="/admin/admin.js?v=documental-zip-1"></script>
+  <script src="/admin/admin.js?v=expedientes-propuestas-equipo-1"></script>
 </body>
 </html>

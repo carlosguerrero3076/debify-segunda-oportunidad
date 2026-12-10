@@ -1020,6 +1020,12 @@ async function handleAuthApi(req, res, url) {
   return sendError(res, 404, 'Ruta no encontrada');
 }
 
+async function invitarEmpleado(e, yo) {
+  const resultado = await restablecimiento.enviarEnlace(e.email, { alta:true });
+  db.registrarAuditoria(0, yo.email, 'invitacion_empleado_' + resultado.estado, `empleado ${e.id}${resultado.referencia ? ' / Resend ' + resultado.referencia : ''}`);
+  return resultado;
+}
+
 // /api/admin/empleados... (solo rol admin)
 async function handleEmpleados(req, res, sub, yo) {
   if (req.method === 'GET' && sub.length === 1) {
@@ -1033,11 +1039,10 @@ async function handleEmpleados(req, res, sub, yo) {
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || !nombre) return sendError(res, 400, 'Nombre y email válidos obligatorios');
     if (!auth.ROLES[rol]) return sendError(res, 400, 'Rol no válido');
     if (db.getEmpleadoConHashPorEmail(email)) return sendError(res, 409, 'Ya existe una cuenta con ese email');
-    const provisional = auth.passwordProvisional();
-    const e = db.crearEmpleado({ email, nombre, rol, pass_hash: auth.hashPassword(provisional), debe_cambiar: 1 }, yo.email);
-    // La contraseña provisional se devuelve UNA vez para que el admin se la
-    // haga llegar al empleado por un canal seguro; no se envía por email.
-    return sendJson(res, 201, { empleado: e, passwordProvisional: provisional });
+    if (!restablecimiento.habilitado) return sendError(res, 503, 'El envío de invitaciones no está configurado. No se ha creado ninguna cuenta.');
+    const e = db.crearEmpleado({ email, nombre, rol, pass_hash: auth.hashPassword(auth.tokenAleatorio()), debe_cambiar: 1 }, yo.email);
+    const invitacion = await invitarEmpleado(e, yo);
+    return sendJson(res, 201, { empleado: e, invitacion });
   }
   const id = Number(sub[1]);
   const e = db.getEmpleadoPorId(id);
@@ -1048,6 +1053,10 @@ async function handleEmpleados(req, res, sub, yo) {
     const quitaAdmin = e.rol === 'admin' && e.activo && ((body.rol != null && body.rol !== 'admin') || body.activo === false);
     if (quitaAdmin && db.contarAdminsActivos() <= 1) return sendError(res, 400, 'Debe quedar al menos una cuenta admin activa');
     return sendJson(res, 200, { empleado: db.actualizarEmpleado(id, { nombre: body.nombre, rol: body.rol, activo: body.activo }, yo.email) });
+  }
+  if (req.method === 'POST' && sub.length === 3 && sub[2] === 'invitar') {
+    if (!e.activo || !e.debe_cambiar || e.last_login_at) return sendError(res, 409, 'Esta cuenta no está pendiente de su primer acceso.');
+    return sendJson(res, 200, { invitacion: await invitarEmpleado(e, yo) });
   }
   if (req.method === 'POST' && sub.length === 3 && sub[2] === 'restablecer') {
     const provisional = auth.passwordProvisional();

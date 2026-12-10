@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Debify · Tu expediente</title>
 <link rel="stylesheet" href="/cliente/cliente.css" />
+<link rel="stylesheet" href="/cliente/documental.css?v=1" />
 </head>
 <body>
   <div id="error-token" class="pantalla hidden">
@@ -14,30 +15,38 @@
     </div>
   </div>
 
-  <div id="app" class="hidden">
+  <div id="app" class="documental hidden">
     <header class="topbar">
       <div class="brand">Debify <a href="#" id="link-area-privada" style="float:right;font-size:.9rem;font-weight:500">Mi área privada →</a></div>
     </header>
 
-    <main>
+    <main class="documental-main">
       <div class="resumen-card">
+        <p class="doc-kicker">Tu expediente · Documental</p>
         <h1 id="titulo-cliente">Hola</h1>
-        <p class="muted">Ve completando esta información y documentación a tu ritmo. Se guarda automáticamente en cada paso.</p>
+        <p class="doc-intro">Añade tus datos y documentos a tu ritmo. Puedes volver al mismo enlace para continuar.</p>
 
         <div class="progreso-grande">
-          <div class="progreso-barra"><div id="progreso-relleno" style="width:0%"></div></div>
-          <div class="progreso-texto"><span id="progreso-num">0</span>% completado</div>
+          <div class="progreso-barra" id="progreso-accesible" role="progressbar" aria-label="Documentación aportada" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="progreso-relleno" style="width:0%"></div></div>
+          <div class="progreso-texto"><span id="progreso-num">0</span>% aportado</div>
+          <p id="progreso-detalle" class="doc-detalle"></p>
         </div>
 
         <div id="mensaje-completo" class="mensaje-completo hidden">
-          🎉 ¡Has aportado toda la documentación necesaria! Tu abogado/a ya puede revisarla y preparar la demanda.
+          Has aportado todos los documentos y datos obligatorios. Tu equipo de Debify los revisará.
         </div>
       </div>
 
+      <div id="siguiente-documental" class="doc-siguiente" aria-label="Tu siguiente paso"></div>
+      <details class="doc-ayuda">
+        <summary>¿Cómo preparo y subo mis documentos?</summary>
+        <ol><li>Lee la ayuda del apartado para saber qué se pide y dónde conseguirlo.</li><li>Elige un PDF o una foto legible (JPG o PNG), con todas las páginas que correspondan. Cada archivo admite hasta 20 MB.</li><li>Espera a que aparezca «Subido, pendiente de revisión». Si Debify te pide corregir un documento, verás el motivo en ese apartado.</li></ol>
+      </details>
+      <p id="estado-documental" class="doc-anuncio" role="status" aria-live="polite"></p>
       <div id="bloques"></div>
     </main>
   </div>
 
-  <script src="/cliente/cliente.js"></script>
+  <script src="/cliente/cliente.js?v=documental-1"></script>
 </body>
 </html>
