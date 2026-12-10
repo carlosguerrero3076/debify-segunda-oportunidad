@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="/admin/admin.css?v=recuperacion-1" />
   <link rel="stylesheet" href="/admin/expedientes.css?v=lista-2" />
   <link rel="stylesheet" href="/admin/propuestas-documental.css?v=2" />
-  <link rel="stylesheet" href="/admin/ux-admin-ampliado.css?v=ficha-pestanas-1" />
+  <link rel="stylesheet" href="/admin/ux-admin-ampliado.css?v=abogados-1" />
 </head>
 <body>
   <div id="gate" class="gate hidden">
@@ -71,19 +71,20 @@
         <nav class="sidebar-nav" aria-label="Panel interno">
           <div class="sidebar-seccion">
             <div class="sidebar-titulo">Casos</div>
-            <button class="nav-btn active" aria-current="page" data-view="expedientes">📋 Expedientes</button>
-            <button class="nav-btn" data-view="documental">📄 Documental</button>
-            <button class="nav-btn hidden" data-view="preparar-demandas" data-permiso="expedientes.fase">Preparar demandas</button>
-            <button class="nav-btn" data-view="propuestas" data-permiso="propuestas">Propuestas de honorarios</button>
+            <button class="nav-btn" data-view="expedientes">Expedientes</button>
+            <button class="nav-btn" data-view="documental">Documental</button>
           </div>
-          <div class="sidebar-seccion">
-            <div class="sidebar-titulo">Cobros</div>
-            <button class="nav-btn" data-view="impagados" data-permiso="impagos.ver">💸 Impagados</button>
+          <div class="sidebar-seccion nav-area">
+            <button class="nav-btn hidden" data-view="administracion">Administración</button>
+            <button class="nav-btn nav-area-sub hidden" data-view="impagados">Impagados</button>
           </div>
-          <div class="sidebar-seccion">
-            <div class="sidebar-titulo">Próximamente</div>
-            <button class="nav-btn nav-btn-disabled" disabled title="Próximamente">🗂️ Administración</button>
-            <button class="nav-btn nav-btn-disabled" disabled title="Próximamente">📈 Ventas</button>
+          <div class="sidebar-seccion nav-area">
+            <button class="nav-btn hidden" data-view="ventas">Ventas</button>
+            <button class="nav-btn nav-area-sub hidden" data-view="propuestas">Propuestas de honorarios</button>
+          </div>
+          <div class="sidebar-seccion nav-area" id="nav-abogados-grupo">
+            <button class="nav-btn hidden" data-view="abogados">Abogados</button>
+            <button class="nav-btn nav-area-sub hidden" data-view="preparar-demandas">Redactar demandas</button>
           </div>
           <div class="sidebar-seccion sidebar-seccion-final">
             <button class="nav-btn" data-view="empleados" data-permiso="empleados">👥 Empleados y accesos</button>
@@ -99,6 +100,14 @@
       </aside>
 
       <main>
+        <section id="view-administracion" class="view hidden">
+          <header class="exp-hero panel-hero"><div><p class="exp-kicker">Debify · Gestión interna</p><h2>Administración</h2><p>Abre las herramientas de administración disponibles en Debify.</p></div></header>
+          <div class="area-indice"><button type="button" class="btn-secondary" data-area-ir="impagados">Impagados · Consultar cuotas y avisos</button><button type="button" class="btn-secondary" data-area-ir="empleados">Empleados y accesos · Gestionar cuentas</button><button type="button" class="btn-secondary" data-area-ir="config">Checklist · Configurar requisitos</button></div>
+        </section>
+        <section id="view-ventas" class="view hidden">
+          <header class="exp-hero panel-hero"><div><p class="exp-kicker">Debify · Gestión comercial</p><h2>Ventas</h2><p>Abre las herramientas comerciales disponibles en Debify.</p></div></header>
+          <div class="area-indice"><button type="button" class="btn-secondary" data-area-ir="propuestas">Propuestas de honorarios · Abrir editor</button><button type="button" class="btn-secondary" data-area-ir="expedientes">Expedientes · Buscar cliente o dar de alta</button><button type="button" class="btn-secondary" data-area-ir="impagados">Impagados · Consultar cuotas</button></div>
+        </section>
         <section id="view-propuestas" class="view hidden">
           <header class="exp-hero panel-hero"><div><p class="exp-kicker">Debify · Honorarios</p><h2>Propuestas de honorarios</h2><p>Prepara un presupuesto por expediente y consulta si el cliente lo ha aceptado online.</p></div><button id="btn-nueva-propuesta" class="btn-primary" type="button" aria-controls="contenido-propuestas" aria-expanded="false">+ Nueva propuesta</button></header>
           <div id="contenido-propuestas"></div>
@@ -134,8 +143,16 @@
           </div>
         </section>
 
+        <section id="view-abogados" class="view hidden">
+          <header class="exp-hero panel-hero"><div><p class="exp-kicker">Debify · Área jurídica</p><h2>Abogados</h2><p>Abre un expediente jurídico o consulta qué casos están listos para redactar.</p></div><button type="button" id="abg-ir-redactar" class="btn-primary">Redactar demandas</button></header>
+          <div class="exp-lista panel-lista abg-lista">
+            <div class="exp-filtros"><label>Buscar expediente jurídico<input id="abg-buscar" type="search" placeholder="Nombre, código o abogado" autocomplete="off"></label></div>
+            <p class="exp-recuento" id="abg-estado" role="status"></p>
+            <table class="tabla" aria-label="Expedientes de Abogados"><thead><tr><th scope="col">Expediente</th><th scope="col">Fase</th><th scope="col">Abogado</th><th scope="col">Ficha</th></tr></thead><tbody id="abg-filas"></tbody></table>
+          </div>
+        </section>
         <section id="view-preparar-demandas" class="view hidden">
-          <header class="exp-hero panel-hero"><div><p class="exp-kicker">Debify · Abogados</p><h2>Preparar demandas</h2><p>Revisa los expedientes de Debify listos para empezar y los que ya están en redacción.</p></div></header>
+          <header class="exp-hero panel-hero"><div><p class="exp-kicker">Debify · Abogados</p><h2>Redactar demandas</h2><p>Revisa los expedientes de Debify listos para empezar y los que ya están en redacción.</p></div></header>
           <div class="exp-resumen" aria-label="Resumen de preparación"><div class="exp-tarjeta exp-green"><span>Listos para revisar</span><strong id="dem-listos">0</strong></div><div class="exp-tarjeta exp-blue"><span>En redacción</span><strong id="dem-redaccion">0</strong></div></div>
           <div class="exp-lista panel-lista">
             <div class="exp-filtros"><label>Buscar por nombre, código o abogado<input id="dem-buscar" type="search" autocomplete="off" /></label><label>Estado<select id="dem-filtro"><option value="">Todos</option><option value="lista">Listos para revisar</option><option value="redaccion">En redacción</option></select></label></div>
@@ -147,7 +164,7 @@
 
         <!-- VISTA: DOCUMENTAL (seguimiento de la recopilación de documentos) -->
         <section id="view-documental" class="view hidden">
-          <header class="exp-hero panel-hero"><div><p class="exp-kicker">Debify · Revisión interna</p><h2>Documental</h2><p>Encuentra qué expedientes tienen requisitos obligatorios listos para revisar y abre su checklist.</p></div></header>
+          <header class="exp-hero panel-hero"><div><p class="exp-kicker">Debify · Revisión interna</p><h2>Documental</h2><p>Encuentra qué expedientes tienen requisitos obligatorios listos para revisar y abre su checklist.</p></div><button type="button" id="btn-nuevo-documental" class="btn-primary hidden">+ Nueva alta</button></header>
           <div class="exp-resumen doc-resumen" aria-label="Resumen de revisión documental">
             <div class="exp-tarjeta exp-amber"><span>Por revisar</span><strong id="doc-revision">…</strong></div>
             <div class="exp-tarjeta exp-blue"><span>Por aportar o corregir</span><strong id="doc-pendientes">…</strong></div>
@@ -224,6 +241,6 @@
     <div class="modal" id="modal"></div>
   </div>
 
-  <script src="/admin/admin.js?v=ficha-lista-2"></script>
+  <script src="/admin/admin.js?v=abogados-1"></script>
 </body>
 </html>

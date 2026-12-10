@@ -28,7 +28,7 @@ const ROLES = {
   documental: {
     label: 'Documental',
     permisos: [
-      'expedientes.ver', 'expedientes.crear', 'expedientes.editar', 'comentarios',
+      'expedientes.ver', 'expedientes.crear',
       'documentos.ver', 'documentos.revisar', 'recordatorios',
     ],
   },
@@ -36,7 +36,7 @@ const ROLES = {
     label: 'Abogados',
     permisos: [
       'expedientes.ver', 'expedientes.editar', 'expedientes.fase', 'comentarios',
-      'documentos.ver', 'documentos.revisar', 'impagos.ver',
+      'documentos.ver', 'documentos.revisar',
     ],
   },
 };
