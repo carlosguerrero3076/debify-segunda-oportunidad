@@ -49,6 +49,7 @@ function puede(permiso) {
 }
 
 function mostrarGate(modo, error, estado) {
+  window.debifyChat.cerrar();
   document.getElementById('app').classList.add('hidden');
   document.getElementById('gate').classList.remove('hidden');
   ['gate-form', 'bootstrap-form', 'password-form', 'recuperar-form', 'restablecer-form'].forEach((id) => document.getElementById(id).classList.add('hidden'));
@@ -360,6 +361,7 @@ document.querySelectorAll('.nav-btn').forEach((btn) => {
 const rolOperativo = () => ['abogados','documental'].includes(YO?.rol);
 function vistaInicial() { return YO?.rol === 'abogados' ? 'abogados' : YO?.rol === 'documental' ? 'documental' : 'expedientes'; }
 function puedeVista(v) {
+  if (v==='chat') return YO?.via==='sesion';
   if (YO?.rol==='abogados' && !['abogados','preparar-demandas','documental'].includes(v)) return false;
   if (YO?.rol==='documental' && v!=='documental') return false;
   const permisos={ administracion:'empleados', ventas:'propuestas', expedientes:'expedientes.ver', documental:'expedientes.ver', abogados:'expedientes.fase', 'preparar-demandas':'expedientes.fase', propuestas:'propuestas', impagados:'impagos.ver', config:'config', empleados:'empleados' };
@@ -383,6 +385,8 @@ function cargarVista(nombre) {
   marcarNavegacion(nombre);
   document.getElementById(`view-${nombre}`)?.classList.remove('hidden');
 
+  if (nombre === 'chat') window.debifyChat.abrir(api);
+  else window.debifyChat.cerrar();
   if (nombre === 'expedientes') cargarExpedientes();
   if (nombre === 'documental') cargarDocumental();
   if (nombre === 'abogados') cargarAbogados();
@@ -1735,4 +1739,4 @@ if (ES_ENLACE_RESTABLECER) {
   if (valido) document.getElementById('restablecer-nueva').focus();
 } else {
   intentarEntrar();
-}
+    }
