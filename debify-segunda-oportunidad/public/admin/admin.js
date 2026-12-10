@@ -1115,63 +1115,92 @@ function actualizarCamposPlantilla(cont) {
 let cargaVistaPropuestas = 0;
 async function cargarVistaPropuestas() {
   const turno = ++cargaVistaPropuestas;
-  const estado = document.getElementById('estado-propuestas');
   const cont = document.getElementById('contenido-propuestas');
-  const selector = document.getElementById('elegir-expediente-propuesta');
-  const buscar = document.getElementById('buscar-expediente-propuesta');
   const nueva = document.getElementById('btn-nueva-propuesta');
-  let enfocarAlAbrir = false;
-  nueva.onclick = () => {
-    const plantilla = cont.querySelector('#select-tipo-propuesta');
-    if (plantilla) {
-      plantilla.focus();
-      return;
-    }
-    enfocarAlAbrir = true;
-    if (selector.value) { estado.textContent = 'Abriendo la propuesta…'; return; }
-    if (!selector.disabled) estado.textContent = 'Busca y selecciona el expediente para preparar la propuesta. No se enviará todavía.';
-    buscar.focus();
-  };
-  selector.disabled = true;
   cont.replaceChildren();
-  estado.textContent = 'Cargando expedientes…';
-  try {
-    const { expedientes } = await api('/expedientes');
-    if (turno !== cargaVistaPropuestas) return;
+  nueva.setAttribute('aria-expanded', 'false');
+  nueva.onclick = () => {
+    const existente = cont.querySelector('#select-tipo-propuesta');
+    if (existente) { existente.focus(); return; }
+    abrirEditor();
+  };
+  function abrirEditor() {
+    nueva.setAttribute('aria-expanded', 'true');
+    cont.innerHTML = renderPropuestas([], {}, { editorIndependiente: true });
+    const estado = cont.querySelector('#estado-propuestas');
+    const selector = cont.querySelector('#elegir-expediente-propuesta');
+    const buscar = cont.querySelector('#buscar-expediente-propuesta');
+    const historial = cont.querySelector('#historial-propuestas');
+    const enviar = cont.querySelector('#form-propuesta button[type="submit"]');
+    const aviso = cont.querySelector('#aviso-envio-propuesta');
+    const destinatario = cont.querySelector('#destinatario-propuesta');
+    let expedientes = [];
+    let secuencia = 0;
+    let seleccionado = null;
+    let intento = false;
+    const vigente = () => turno === cargaVistaPropuestas && selector.isConnected;
+    const actualizarBoton = () => {
+      enviar.disabled = !seleccionado || intento;
+      aviso.textContent = seleccionado ? 'La propuesta solo se enviará cuando confirmes.' : 'Para enviar, primero selecciona y verifica el expediente destinatario.';
+    };
     const mostrarResultados = () => {
+      const conservar = selector.value;
       const filtro = buscar.value.trim().toLocaleLowerCase('es');
-      const fil = expedientes.filter(e => [e.nombre,e.codigo,e.email].some(x=>String(x || '').toLocaleLowerCase('es').includes(filtro)));
+      const fil = expedientes.filter(e => [e.nombre,e.codigo,e.email].some(x => String(x||'').toLocaleLowerCase('es').includes(filtro)));
+      const opciones = fil.slice(0,100);
+      if (conservar && !opciones.some(e => String(e.id) === conservar)) {
+        const actual = expedientes.find(e => String(e.id) === conservar);
+        if (actual) opciones.unshift(actual);
+      }
       selector.replaceChildren(new Option('Selecciona un expediente',''));
-      for (const e of fil.slice(0,100)) selector.add(new Option([e.codigo,e.nombre,e.email].filter(Boolean).join(' · '),e.id));
-      selector.disabled = !fil.length;
-      cont.replaceChildren();
-      estado.textContent = fil.length > 100 ? 'Afina la búsqueda para encontrar el expediente.' : fil.length ? '' : 'No hay expedientes que coincidan.';
+      for (const e of opciones) selector.add(new Option([e.codigo,e.nombre,e.email].filter(Boolean).join(' · '), e.id));
+      selector.value = conservar;
+      estado.textContent = fil.length > 100 ? 'Afina la búsqueda para encontrar el expediente.' : fil.length ? '' : 'No hay expedientes que coincidan con la búsqueda.';
     };
     const abrir = async () => {
+      const n = ++secuencia;
       const id = Number(selector.value);
-      cont.replaceChildren();
+      seleccionado = null;
+      actualizarBoton();
+      historial.replaceChildren();
+      destinatario.textContent = id ? 'Verificando el destinatario…' : 'Aún no has elegido destinatario.';
       if (!id) return;
       try {
-        const [{ expediente }, { propuestas }] = await Promise.all([api(`/expedientes/${id}`),api(`/expedientes/${id}/propuestas`)]);
-        if (turno !== cargaVistaPropuestas || Number(selector.value) !== id) return;
-        estado.textContent = '';
-        const aceptadas=propuestas.filter(p=>p.estado==='aceptada').length;
-        const pendientes=propuestas.length-aceptadas;
-        cont.innerHTML = `<div class="panel-resumen-propuesta"><p>Destinatario <strong>${escapeHtml(expediente.email)}</strong></p><div><span class="exp-fase-chip exp-amber">${pendientes} pendientes de aceptar</span> <span class="exp-fase-chip exp-green">${aceptadas} aceptadas</span></div></div>${renderPropuestas(propuestas, expediente)}`;
-        vincularFormularioPropuesta(cont,id,expediente,abrir);
-        if (enfocarAlAbrir) {
-          enfocarAlAbrir = false;
-          cont.querySelector('#select-tipo-propuesta')?.focus();
-        }
-      } catch (err) { if (Number(selector.value)===id) estado.textContent = err.message; }
+        const [{ expediente }, { propuestas }] = await Promise.all([api(`/expedientes/${id}`), api(`/expedientes/${id}/propuestas`)]);
+        if (!vigente() || n !== secuencia) return;
+        if (!expediente.email) { destinatario.textContent = 'El expediente no tiene correo. No se puede enviar la propuesta.'; return; }
+        seleccionado = { id, expediente };
+        destinatario.textContent = 'Destinatario: ' + expediente.email;
+        historial.innerHTML = renderHistorialPropuestas(propuestas, true);
+        actualizarBoton();
+      } catch (err) { if (vigente() && n === secuencia) destinatario.textContent = 'No se pudo verificar el destinatario: ' + err.message; }
     };
     buscar.oninput = mostrarResultados;
     selector.onchange = abrir;
-    mostrarResultados();
-  } catch (err) { if (turno===cargaVistaPropuestas) estado.textContent = err.message; }
+    vincularFormularioPropuesta(cont, null, {}, async () => {
+      cont.querySelector('#form-propuesta').reset();
+      actualizarCamposPlantilla(cont);
+      intento = false;
+      await abrir();
+    }, () => seleccionado, (valor) => {
+      intento = valor;
+      selector.disabled = valor;
+      buscar.disabled = valor;
+      actualizarBoton();
+    });
+    actualizarBoton();
+    cont.querySelector('#select-tipo-propuesta').focus();
+    api('/expedientes').then(res => {
+      if (!vigente()) return;
+      expedientes = res.expedientes;
+      selector.disabled = false;
+      buscar.disabled = false;
+      mostrarResultados();
+    }).catch(err => { if (vigente()) estado.textContent = 'No se pudieron cargar los expedientes. Puedes continuar redactando.'; });
+  }
 }
 
-function vincularFormularioPropuesta(cont, id, expediente, alEnviar) {
+function vincularFormularioPropuesta(cont, id, expediente, alEnviar, destinoActual = () => ({ id, expediente }), bloquear = () => {}) {
   if (!puede('propuestas')) return;
   const selectTipoPropuesta = cont.querySelector('#select-tipo-propuesta');
   if (selectTipoPropuesta) {
@@ -1183,7 +1212,7 @@ function vincularFormularioPropuesta(cont, id, expediente, alEnviar) {
     });
     cont.querySelector('#btn-generar-propuesta')?.addEventListener('click', () => {
       const form = cont.querySelector('#form-propuesta');
-      const datos = leerDatosFormularioPropuesta(form, expediente);
+      const datos = leerDatosFormularioPropuesta(form, destinoActual()?.expediente || expediente);
       const tipo = selectTipoPropuesta.value;
       let texto = '';
       if (tipo === 'segunda_oportunidad') texto = generarTextoSegundaOportunidad(datos);
@@ -1197,13 +1226,15 @@ function vincularFormularioPropuesta(cont, id, expediente, alEnviar) {
     const fd = new FormData(e.target);
     const texto = (fd.get('texto') || '').toString().trim();
     const tipo = (fd.get('tipo') || '').toString();
-    if (!texto) return;
+    const destino = destinoActual();
+    if (!texto || !destino?.id || !destino.expediente.email) return;
     const btn = e.target.querySelector('button[type=submit]');
-    if (!window.confirm(`Enviar esta propuesta a ${expediente.email}?`)) return;
+    if (!window.confirm(`Enviar esta propuesta a ${destino.expediente.email}?`)) return;
+    bloquear(true);
     btn.disabled = true;
     btn.textContent = 'Enviando...';
     try {
-      const { link } = await api(`/expedientes/${id}/propuestas`, { method: 'POST', body: JSON.stringify({ texto, tipo }) });
+      const { link } = await api(`/expedientes/${destino.id}/propuestas`, { method: 'POST', body: JSON.stringify({ texto, tipo }) });
       await alEnviar();
       abrirModal(`
         <h3>Propuesta registrada</h3>
@@ -1215,20 +1246,22 @@ function vincularFormularioPropuesta(cont, id, expediente, alEnviar) {
     } catch (err) {
       alert('Error: ' + err.message);
       btn.disabled = false;
+    } finally {
       btn.textContent = 'Enviar propuesta al cliente';
+      bloquear(false);
     }
   });
 }
 
-function renderPropuestas(propuestas, expediente) {
+function renderPropuestas(propuestas, expediente, { editorIndependiente = false } = {}) {
   return `
     <div class="bloque-card">
       <div class="bloque-card-header">
-        <h3>Propuesta de honorarios</h3>
+        <h3>${editorIndependiente ? 'Nueva propuesta' : 'Propuesta de honorarios'}</h3>
         <span class="muted">Aceptación sencilla (check + nombre), no es firma electrónica formal</span>
       </div>
       <form id="form-propuesta" class="form-comentario">
-        <label class="muted">Plantilla</label>
+        <label for="select-tipo-propuesta" class="muted">Plantilla</label>
         <select id="select-tipo-propuesta" name="tipo">
           <option value="segunda_oportunidad">Ley de Segunda Oportunidad</option>
           <option value="concurso_empresa">Concurso de Acreedores Express</option>
@@ -1270,10 +1303,21 @@ function renderPropuestas(propuestas, expediente) {
           <button type="button" id="btn-generar-propuesta" class="btn-secondary">Generar texto de la propuesta</button>
         </div>
 
+        <label for="textarea-propuesta" class="muted">Texto de la propuesta</label>
         <textarea name="texto" id="textarea-propuesta" rows="8" placeholder="Escribe aquí el texto de la propuesta de honorarios que recibirá el cliente, o genera uno a partir de una plantilla de arriba..." required></textarea>
-        <button type="submit" class="btn-primary">Enviar propuesta al cliente</button>
+        ${editorIndependiente ? `<fieldset class="exp-lista panel-lista"><legend>Expediente destinatario</legend>
+          <div class="exp-filtros"><label>Buscar por nombre, código o correo<input id="buscar-expediente-propuesta" type="search" autocomplete="off" disabled /></label><label>Expediente<select id="elegir-expediente-propuesta" aria-label="Expediente" disabled><option value="">Selecciona un expediente</option></select></label></div>
+          <p id="estado-propuestas" class="exp-recuento" role="status">Cargando expedientes…</p><p id="destinatario-propuesta" role="status">Aún no has elegido destinatario.</p></fieldset>
+          <p id="aviso-envio-propuesta" class="muted">Para enviar, selecciona el expediente destinatario.</p>` : ''}
+        <button type="submit" class="btn-primary" ${editorIndependiente ? 'disabled aria-describedby="aviso-envio-propuesta"' : ''}>Enviar propuesta al cliente</button>
       </form>
-      ${
+      ${editorIndependiente ? '<div id="historial-propuestas"></div>' : renderHistorialPropuestas(propuestas)}
+    </div>`;
+}
+
+function renderHistorialPropuestas(propuestas, resumen = false) {
+  const aceptadas = propuestas.filter(p => p.estado === 'aceptada').length;
+  return `${resumen ? `<div class="panel-resumen-propuesta"><span class="exp-fase-chip exp-amber">${propuestas.length - aceptadas} pendientes de aceptar</span> <span class="exp-fase-chip exp-green">${aceptadas} aceptadas</span></div>` : ''}${
         propuestas.length === 0
           ? '<p class="muted" style="margin-top:.75rem">Todavía no se ha enviado ninguna propuesta.</p>'
           : `<div class="lista-comentarios">
@@ -1296,9 +1340,7 @@ function renderPropuestas(propuestas, expediente) {
                 )
                 .join('')}
             </div>`
-      }
-    </div>
-  `;
+      }`;
 }
 
 function renderImpagos(impagos) {

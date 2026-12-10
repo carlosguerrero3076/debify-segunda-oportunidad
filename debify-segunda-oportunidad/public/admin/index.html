@@ -6,7 +6,7 @@
 <title>Debify · Panel interno</title>
 <link rel="stylesheet" href="/admin/admin.css?v=recuperacion-1" />
   <link rel="stylesheet" href="/admin/expedientes.css?v=1" />
-  <link rel="stylesheet" href="/admin/propuestas-documental.css?v=1" />
+  <link rel="stylesheet" href="/admin/propuestas-documental.css?v=2" />
   <link rel="stylesheet" href="/admin/ux-admin-ampliado.css" />
 </head>
 <body>
@@ -99,11 +99,7 @@
 
       <main>
         <section id="view-propuestas" class="view hidden">
-          <header class="exp-hero panel-hero"><div><p class="exp-kicker">Debify · Honorarios</p><h2>Propuestas de honorarios</h2><p>Prepara un presupuesto por expediente y consulta si el cliente lo ha aceptado online.</p></div><button id="btn-nueva-propuesta" class="btn-primary" type="button">+ Nueva propuesta</button></header>
-          <div class="exp-lista panel-lista"><div class="panel-subtitulo"><h3>Seleccionar expediente</h3><p>Busca el expediente para preparar una propuesta o consultar su historial.</p></div>
-            <div class="exp-filtros"><label>Buscar por nombre, código o correo<input id="buscar-expediente-propuesta" type="search" autocomplete="off" /></label><label>Expediente<select id="elegir-expediente-propuesta"><option value="">Selecciona un expediente</option></select></label></div>
-            <p id="estado-propuestas" class="exp-recuento" role="status"></p>
-          </div>
+          <header class="exp-hero panel-hero"><div><p class="exp-kicker">Debify · Honorarios</p><h2>Propuestas de honorarios</h2><p>Prepara un presupuesto por expediente y consulta si el cliente lo ha aceptado online.</p></div><button id="btn-nueva-propuesta" class="btn-primary" type="button" aria-controls="contenido-propuestas" aria-expanded="false">+ Nueva propuesta</button></header>
           <div id="contenido-propuestas"></div>
         </section>
 
@@ -217,6 +213,6 @@
     <div class="modal" id="modal"></div>
   </div>
 
-  <script src="/admin/admin.js?v=expedientes-propuestas-equipo-2"></script>
+  <script src="/admin/admin.js?v=editor-propuestas-3"></script>
 </body>
 </html>
