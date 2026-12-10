@@ -22,3 +22,11 @@
 #view-detalle .campos-fila label{min-width:min(160px,100%)}
 }
 @media(max-width:720px){#view-config .bloque-config-header{grid-template-columns:minmax(0,1fr);justify-content:stretch}#view-config .item-config-row .item-obligatorio{width:1.1rem;height:1.1rem}#view-config .btn-del-item{min-width:40px}}
+.modal:has(#form-nuevo-expediente){width:min(640px,94vw);max-height:92dvh;overflow:auto;overscroll-behavior:contain}
+#form-nuevo-expediente .alta-exp-campos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 .75rem}
+#form-nuevo-expediente input,#form-nuevo-expediente select,#form-nuevo-expediente textarea{display:block;width:100%;margin-top:.25rem;min-height:42px}
+#form-nuevo-expediente select{border:1px solid var(--borde);border-radius:8px;background:white;padding:.55rem;color:#0d335d;font:inherit}
+#alta-exp-privado,#alta-exp-estado{font-size:.85rem;margin:.25rem 0}#alta-exp-estado{color:var(--rojo)}
+.ficha-alta-resumen{display:flex;flex-wrap:wrap;gap:.6rem 2rem;background:#eef5fc;padding:.7rem;border-radius:.5rem}.ficha-alta-resumen dt{font-weight:700;font-size:.8rem}.ficha-alta-resumen dd{margin:.2rem 0 0;overflow-wrap:anywhere}
+@media(max-width:530px){.modal:has(#form-nuevo-expediente){padding:1rem}#form-nuevo-expediente .alta-exp-campos{grid-template-columns:minmax(0,1fr)}#form-nuevo-expediente .modal-acciones{flex-wrap:wrap}#form-nuevo-expediente .modal-acciones button{min-height:44px}}
+.alta-exp-opcionales{margin:.8rem 0;padding:.65rem .75rem;border:1px solid var(--borde);border-radius:.5rem}.alta-exp-opcionales summary{cursor:pointer;color:#0d335d;font-weight:700;font-size:.86rem}.alta-exp-opcionales[open] summary{margin-bottom:.3rem}
