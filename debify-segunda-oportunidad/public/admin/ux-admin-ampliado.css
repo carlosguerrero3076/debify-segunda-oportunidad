@@ -78,3 +78,10 @@
 .ficha-grupo input:last-child{margin-bottom:0}.ficha-tipo{margin:.1rem 0 .65rem}.ficha-tipo dd{margin:.12rem 0;font-weight:650;overflow-wrap:anywhere}
 .ficha-notas .form-comentario{background:#f3f7fb;border:1px solid #dce7f4;border-radius:.7rem;padding:.7rem}.ficha-notas textarea{min-height:76px}.ficha-notas button{min-height:44px}.ficha-notas .comentario-cabecera{flex-wrap:wrap;gap:.25rem}.ficha-notas .comentario-texto{overflow-wrap:anywhere}
 @media(max-width:650px){.ficha-pestanas{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.32rem;margin-bottom:.65rem}.ficha-pestanas [role=tab]{padding:.35rem .5rem;font-size:.8rem}.ficha-grupos{grid-template-columns:minmax(0,1fr);gap:.55rem}.ficha-grupo{padding:.45rem .6rem .65rem}.ficha-auto{font-size:.78rem}.ficha-datos-card,.ficha-notas{padding:.9rem}}
+
+.nav-area .nav-area-sub{width:calc(100% - .7rem);margin-inline-start:.7rem;border-inline-start:2px solid #bfd0e6;border-radius:4px 8px 8px 4px;padding-inline-start:.85rem;font-size:.84rem}
+#view-abogados .abg-lista{margin-top:1rem}#view-abogados .exp-filtros{grid-template-columns:minmax(0,1fr)}
+#view-abogados td{overflow-wrap:anywhere}#view-abogados td small{display:block;color:#456083;margin-top:.15rem}
+@media(max-width:720px){.nav-area{gap:.25rem;flex-wrap:wrap}.nav-area .nav-btn{width:auto;margin:0}.nav-area .nav-area-sub{min-height:42px}}
+
+.area-indice{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:.8rem;margin-top:1rem}.area-indice button{min-height:55px;text-align:left}
