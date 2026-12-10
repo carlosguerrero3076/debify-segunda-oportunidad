@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="/admin/admin.css?v=recuperacion-1" />
   <link rel="stylesheet" href="/admin/expedientes.css?v=lista-2" />
   <link rel="stylesheet" href="/admin/propuestas-documental.css?v=2" />
-  <link rel="stylesheet" href="/admin/ux-admin-ampliado.css?v=abogados-documental-2" />
+  <link rel="stylesheet" href="/admin/ux-admin-ampliado.css?v=honorarios-registro-2" />
 </head>
 <body>
   <div id="gate" class="gate hidden">
@@ -109,8 +109,14 @@
           <div class="area-indice"><button type="button" class="btn-secondary" data-area-ir="propuestas">Propuestas de honorarios · Abrir editor</button><button type="button" class="btn-secondary" data-area-ir="expedientes">Expedientes · Buscar cliente o dar de alta</button><button type="button" class="btn-secondary" data-area-ir="impagados">Impagados · Consultar cuotas</button></div>
         </section>
         <section id="view-propuestas" class="view hidden">
-          <header class="exp-hero panel-hero"><div><p class="exp-kicker">Debify · Honorarios</p><h2>Propuestas de honorarios</h2><p>Prepara un presupuesto por expediente y consulta si el cliente lo ha aceptado online.</p></div><button id="btn-nueva-propuesta" class="btn-primary" type="button" aria-controls="contenido-propuestas" aria-expanded="false">+ Nueva propuesta</button></header>
+          <header class="exp-hero panel-hero"><div><p class="exp-kicker">Debify · Honorarios</p><h2>Propuestas de honorarios</h2><p>Consulta las propuestas que constan en Debify y distingue la aceptación online de una firma.</p></div><button id="btn-nueva-propuesta" class="btn-primary" type="button" aria-controls="contenido-propuestas" aria-expanded="false">+ Nueva propuesta</button></header>
           <div id="contenido-propuestas"></div>
+          <section class="exp-lista panel-lista prop-historico" aria-labelledby="titulo-prop-historico">
+            <h3 id="titulo-prop-historico">Histórico de Debify</h3><p class="prop-nota">El histórico no confirma que se entregara cada correo. Una aceptación online no acredita una firma. Las firmas de otras fuentes todavía no están vinculadas.</p>
+            <div class="exp-filtros"><label>Buscar por cliente, código o ID<input id="prop-historico-buscar" type="search" autocomplete="off" /></label><label>Estado<select id="prop-historico-filtro"><option value="">Todas las registradas</option><option value="borrador">Borradores</option><option value="confirmado">Envío aceptado por el proveedor</option><option value="no_confirmado">Intento sin confirmación</option><option value="legado">Registro anterior sin acuse</option><option value="aceptada">Aceptadas online</option><option value="aceptada_manual">Aceptadas manualmente al alta</option><option value="firmada">Firmadas (fuente no vinculada)</option></select></label></div>
+            <p id="prop-historico-estado" class="exp-recuento" role="status"></p>
+            <table class="tabla"><thead><tr><th>Cliente / propuesta</th><th>Registro de envío</th><th>Aceptación</th><th>Firma</th></tr></thead><tbody id="prop-historico-filas"></tbody></table>
+          </section>
         </section>
 
         <!-- VISTA: LISTADO GENERAL DE EXPEDIENTES (alta y datos del caso) -->
@@ -244,6 +250,6 @@
     <div class="modal" id="modal"></div>
   </div>
 
-  <script src="/admin/admin.js?v=abogados-documental-2"></script>
+  <script src="/admin/admin.js?v=honorarios-registro-2"></script>
 </body>
 </html>
