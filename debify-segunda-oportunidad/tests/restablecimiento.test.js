@@ -154,3 +154,54 @@ test('sin activar la recuperación no se envía correo y el login sigue funciona
   assert.equal(a.leerBuzon().length, 0);
   await obtenerSesion(a.req, email, a.pw);
 });
+
+test('alta de equipo envía enlace, no comparte contraseña y conserva permisos de Ventas', async (t) => {
+  const a = await conServidor(t);
+  const admin = await obtenerSesion(a.req, email, a.pw);
+  const destinatario = 'alta-ventas@example.invalid';
+  const ruta = '/api/admin/empleados';
+  const body={email:destinatario,nombre:'Persona de prueba',rol:'ventas'};
+  assert.equal((await a.req(ruta,{body})).status,401);
+  assert.equal((await a.req(ruta,{body,cookie:admin,csrf:false})).status,403);
+  const r=await a.req(ruta,{body,cookie:admin});
+  assert.equal(r.status,201);
+  const j=await r.json();
+  assert.equal(j.passwordProvisional,undefined);
+  assert.equal(j.empleado.rol,'ventas');assert.equal(j.empleado.debe_cambiar,1);
+  assert.equal(j.invitacion.estado,'aceptado');assert.ok(j.invitacion.referencia);
+  const [m]=await a.esperarBuzon(1);
+  assert.deepEqual(m.to,[destinatario]);assert.match(m.subject,/activa tu cuenta/);
+  const match=m.text.match(/(https?:\/\/\S+\/admin\/#activar=([A-Za-z0-9_-]{43}))/);assert.ok(match);
+  assert.equal((await fetch(match[1])).status,200);
+  const repetir=await a.req(`${ruta}/${j.empleado.id}/invitar`,{cookie:admin,body:{}});
+  assert.equal((await repetir.json()).invitacion.estado,'enlace_vigente');
+  assert.equal(a.leerBuzon().length,1);
+  const token=match[2];const nueva=inicial();
+  assert.doesNotMatch(a.log(),new RegExp(token));
+  assert.equal((await a.req(restablecer,{body:{token,nueva}})).status,200);
+  assert.equal((await a.req(restablecer,{body:{token,nueva:inicial()}})).status,400);
+  const ventas=await obtenerSesion(a.req,destinatario,nueva);
+  assert.equal((await a.req(ruta,{cookie:ventas})).status,403);
+  assert.equal((await a.req('/api/admin/expedientes',{cookie:ventas})).status,200);
+  assert.equal((await a.req(`${ruta}/${j.empleado.id}/invitar`,{cookie:admin,body:{}})).status,409);
+});
+
+test('si el proveedor rechaza la invitación no queda enlace vigente y se puede reintentar', async (t) => {
+  const a=await conServidor(t,{fallo:true});
+  const admin=await obtenerSesion(a.req,email,a.pw);
+  const r=await a.req('/api/admin/empleados',{cookie:admin,body:{email:'alta-fallo@example.invalid',nombre:'Fallo ficticio',rol:'documental'}});
+  const j=await r.json();assert.equal(r.status,201);assert.equal(j.invitacion.estado,'fallo');
+  assert.equal(a.db.prepare('SELECT count(*) AS n FROM restablecimientos_empleado WHERE empleado_id=?').get(j.empleado.id).n,0);
+  const retry=await a.req(`/api/admin/empleados/${j.empleado.id}/invitar`,{cookie:admin,body:{}});
+  assert.equal((await retry.json()).invitacion.estado,'fallo');
+  assert.equal(a.db.prepare('SELECT count(*) AS n FROM empleados WHERE id=?').get(j.empleado.id).n,1);
+  assert.equal(a.db.prepare('SELECT count(*) AS n FROM restablecimientos_empleado WHERE empleado_id=?').get(j.empleado.id).n,0);
+});
+
+test('sin correo configurado no se crea una cuenta a medias', async (t) => {
+  const a=await conServidor(t,{activo:false});
+  const admin=await obtenerSesion(a.req,email,a.pw);
+  const r=await a.req('/api/admin/empleados',{cookie:admin,body:{email:'alta-no-config@example.invalid',nombre:'Alta ficticia',rol:'abogados'}});
+  assert.equal(r.status,503);
+  assert.equal(a.db.prepare('SELECT id FROM empleados WHERE email=?').get('alta-no-config@example.invalid'),undefined);
+});
