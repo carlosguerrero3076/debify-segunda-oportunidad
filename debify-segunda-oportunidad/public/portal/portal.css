@@ -82,3 +82,25 @@ details > summary { cursor:pointer; font-weight:700; padding:.55rem 0; }
   .anillo b { font-size:1.12rem; }
   .anillo small { font-size:.53rem; }
 }
+
+/* Colores de la web de Debify, con texto oscuro sobre el verde claro. */
+body { --marca-verde:#61ce70; --marca-lima:#bfdb87; --marca-bosque:#325031; --marca-azul:#0d335d; --marca-tinta:#152e17; }
+.logo { background:var(--marca-verde); color:var(--marca-tinta); }
+.panel-lateral { background:var(--marca-azul); }
+#menu-panel button[aria-current="page"] { border-color:#91c28f; background:#234841; }
+#menu-panel button[aria-current="page"] span { background:var(--marca-verde); color:var(--marca-tinta); }
+#menu-panel button[aria-current="page"]:hover { background:#2d594d; }
+.hero { background:linear-gradient(125deg,var(--marca-azul),#1d5076 57%,#2a533f); }
+.fase { background:var(--marca-lima); color:var(--marca-tinta); }
+.anillo { background:conic-gradient(var(--marca-verde) var(--avance),#718cab var(--avance)); }
+.anillo div { background:#15374e; }
+.btn { background:var(--marca-verde); color:var(--marca-tinta); }
+.btn-sec { background:#ebf7e8; color:var(--marca-bosque); border-color:#a9c7a5; }
+progress::-webkit-progress-value { background:#49894a; }
+progress::-moz-progress-bar { background:#49894a; }
+progress.verde::-webkit-progress-value { background:var(--marca-bosque); }
+progress.verde::-moz-progress-bar { background:var(--marca-bosque); }
+.cifra:first-child { background:#e5f6e8; color:#204625; }
+.cifra:nth-child(3) { background:#edf3df; color:var(--marca-bosque); }
+.estado-presupuesto { background:#e5f6e8; color:var(--marca-bosque); }
+.pantalla { background:radial-gradient(ellipse at top left,#ddf3d8,transparent 62%),var(--paper); }
