@@ -127,3 +127,5 @@ progress.verde::-moz-progress-bar { background:var(--marca-bosque); }
 .portada-metrica span{font-size:.78rem;font-weight:700;line-height:1.2}.portada-metrica progress{height:7px}.portada-metrica progress::-webkit-progress-value{background:#327899}.portada-metrica progress::-moz-progress-bar{background:#327899}.portada-metrica.validado progress::-webkit-progress-value{background:#278653}.portada-metrica.validado progress::-moz-progress-bar{background:#278653}
 .hero .portada-aclaracion{margin:.45rem 0 0;color:#486459;font-size:.74rem}
 @media(max-width:600px){.hero.perfil-portada{grid-template-columns:minmax(0,1fr);gap:.6rem;padding:.85rem}.portada-documental{padding:.63rem .7rem}.portada-etapa{padding:.48rem .65rem}.portada-etapa strong{margin-top:.2rem}.portada-metrica strong{font-size:1.86rem}.portada-cifras{gap:.6rem}.portada-documental-titulo{margin-bottom:.45rem}}
+
+@media(max-width:760px){.portal-shell{grid-template-rows:auto 1fr}}
