@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/admin/expedientes.css?v=lista-2" />
   <link rel="stylesheet" href="/admin/propuestas-documental.css?v=2" />
   <link rel="stylesheet" href="/admin/ux-admin-ampliado.css?v=subidas-documental-1" />
+  <link rel="stylesheet" href="/admin/chat.css?v=1" />
 </head>
 <body>
   <div id="gate" class="gate hidden">
@@ -86,6 +87,7 @@
             <button class="nav-btn hidden" data-view="abogados">Abogados</button>
             <button class="nav-btn nav-area-sub hidden" data-view="preparar-demandas">Redactar demandas</button>
           </div>
+          <div class="sidebar-seccion"><button class="nav-btn hidden" data-view="chat">Chat interno</button></div>
           <div class="sidebar-seccion sidebar-seccion-final">
             <button class="nav-btn" data-view="empleados" data-permiso="empleados">👥 Empleados y accesos</button>
             <button class="nav-btn" data-view="config">⚙️ Configuración del checklist</button>
@@ -100,6 +102,18 @@
       </aside>
 
       <main>
+        <section id="view-chat" class="view hidden" aria-labelledby="chat-title">
+          <header class="exp-hero panel-hero chat-hero"><div><p class="exp-kicker">Debify · Equipo</p><h2 id="chat-title">Chat interno</h2><p>Canales del despacho y mensajes directos.</p></div><button id="chat-manage" class="btn-secondary hidden" type="button">Gestionar miembros</button></header>
+          <p id="chat-status" class="chat-status" role="status" aria-live="polite"></p>
+          <div class="chat-grid">
+            <nav class="chat-rail" aria-label="Conversaciones del equipo" id="chat-rail"></nav>
+            <section id="chat-conversation" class="chat-conversation" aria-labelledby="chat-room">
+              <header class="chat-room"><button type="button" class="btn-secondary chat-back" id="chat-back">Canales y directos</button><div><h3 id="chat-room">Elige una conversación</h3><p id="chat-description"></p></div><button class="btn-secondary" type="button" id="chat-refresh">Actualizar</button></header>
+              <div class="chat-scroll" id="chat-scroll" tabindex="0" aria-label="Historial de mensajes"><button class="btn-secondary hidden" type="button" id="chat-older">Ver mensajes anteriores</button><div id="chat-list"></div></div>
+              <form id="chat-compose" class="chat-compose hidden"><label for="chat-text">Mensaje</label><div><textarea id="chat-text" rows="2" maxlength="2000" required placeholder="Escribe un mensaje…"></textarea><button class="btn-primary" type="submit" id="chat-send">Enviar</button></div></form>
+            </section>
+          </div>
+        </section>
         <section id="view-administracion" class="view hidden">
           <header class="exp-hero panel-hero"><div><p class="exp-kicker">Debify · Gestión interna</p><h2>Administración</h2><p>Abre las herramientas de administración disponibles en Debify.</p></div></header>
           <div class="area-indice"><button type="button" class="btn-secondary" data-area-ir="impagados">Impagados · Consultar cuotas y avisos</button><button type="button" class="btn-secondary" data-area-ir="empleados">Empleados y accesos · Gestionar cuentas</button><button type="button" class="btn-secondary" data-area-ir="config">Checklist · Configurar requisitos</button></div>
@@ -250,6 +264,7 @@
     <div class="modal" id="modal"></div>
   </div>
 
-  <script src="/admin/admin.js?v=subidas-documental-1"></script>
+  <script src="/admin/chat.js?v=1"></script>
+  <script src="/admin/admin.js?v=chat-interno-1"></script>
 </body>
 </html>
