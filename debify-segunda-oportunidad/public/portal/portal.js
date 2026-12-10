@@ -42,9 +42,8 @@ function verPasos(p) {
       <article class="tarjeta"><h3>Qué toca ahora</h3>${p.proximosPasos.length ? `<ol class="pasos">${p.proximosPasos.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>` : '<p class="muted">Tu equipo aún no ha publicado los próximos pasos.</p>'}
         ${doc ? `<p class="muted">En Documental puedes completar datos y subir archivos. Usa «Más info» cuando no sepas qué te piden.</p><a class="btn" href="${esc(doc)}">${acciones ? 'Continuar documentación' : 'Consultar documentación'} <span aria-hidden="true">→</span></a>` : ''}
       </article>
-      <article class="tarjeta"><h3>Progreso de documentación</h3><div class="metricas">
-        ${barra('Aportada por ti', d.porcentajeAportado)}${barra('Validada por el equipo', d.porcentajeValidado, 'verde')}</div>
-        <p class="muted">${Number(d.validadosObligatorios)} de ${Number(d.totalObligatorios)} puntos obligatorios validados.</p>
+      <article class="tarjeta"><h3>Qué significan los porcentajes</h3><p><b>Aportado:</b> lo que has enviado. <b>Validado:</b> lo que el equipo ya ha revisado y dado por bueno.</p>
+        ${Number(d.totalObligatorios) > 0 ? `<p class="muted">${Number(d.aportados)} de ${Number(d.totalObligatorios)} requisitos obligatorios aportados. El equipo ha validado ${Number(d.validadosObligatorios)}.</p>` : '<p class="muted">Todavía no hay requisitos obligatorios.</p>'}
       </article>
     </div>`;
 }
@@ -86,7 +85,7 @@ function verEstado(p) {
   const graficoPago = Number.isFinite(pagado) && Number.isFinite(pendiente) && pagado >= 0 && pendiente >= 0 && pagado + pendiente > 0;
   return `${titulo('Estado del proceso y pagos','Consulta la fase de tu expediente y el último resumen de pagos disponible.')}
     <div class="grid-portal"><article class="tarjeta"><h3>Fase actual</h3><p><span class="fase">${esc(p.fase.label)}</span></p>
-      <p class="muted">${p.fase.actualizado ? `Última sincronización de la fase: ${fecha(p.fase.actualizado)}.` : 'Fase registrada en tu expediente de Debify.'}</p>
+      <p class="muted">${p.fase.actualizado ? `Etapa actualizada el ${fecha(p.fase.actualizado)}.` : 'Fase registrada en tu expediente de Debify.'}</p>
       </article><article class="tarjeta"><h3>Resumen de pagos</h3>${pg ? `<div class="cifras"><div class="cifra">Pagado<b>${eur(pg.pagado)}</b></div><div class="cifra">Pendiente<b>${eur(pg.pendiente)}</b></div><div class="cifra">Total de honorarios<b>${eur(pg.total)}</b></div></div>
       ${graficoPago ? barra('Proporción pagada', 100 * pagado / (pagado + pendiente), 'verde') : ''}
       ${pg.proximaCuota ? `<p>Próxima cuota: <b>${esc(pg.proximaCuota)}</b></p>` : ''}
@@ -106,11 +105,16 @@ function render() {
     if (b.dataset.seccion === seccion) b.setAttribute('aria-current','page');
     else b.removeAttribute('aria-current');
   }
-  const valor = porcentaje(p.documentacion.porcentajeValidado);
-  $('perfiles').innerHTML = `<header class="hero"><div><p class="eyebrow">Mi expediente${p.expediente.codigo ? ` · ${esc(p.expediente.codigo)}` : ''}</p>
-    <h1>${esc(p.expediente.nombre)}</h1><p>${p.expediente.alta ? `Alta: ${fecha(p.expediente.alta)}` : 'Debify'}</p>
-    <span class="fase">Fase: ${esc(p.fase.label)}</span></div>
-    <div class="anillo" style="--avance:${valor}%" role="img" aria-label="${valor}% de documentación validada"><div aria-hidden="true"><b>${valor}%</b><small>validado</small></div></div></header>
+  const d = p.documentacion;
+  const fase = p.fase.label || 'Sin etapa registrada';
+  const total = Number(d.totalObligatorios);
+  const pct = (etiqueta, valor, clase = '') => `<div class="portada-metrica ${clase}"><strong>${porcentaje(valor)}%</strong><span>${etiqueta}</span><progress max="100" value="${porcentaje(valor)}" aria-label="${etiqueta}">${porcentaje(valor)}%</progress></div>`;
+  $('perfiles').innerHTML = `<header class="hero perfil-portada"><div class="portada-identidad"><p class="eyebrow">Mi expediente${p.expediente.codigo ? ` · ${esc(p.expediente.codigo)}` : ''}</p>
+    <h1>${esc(p.expediente.nombre)}</h1><p>${p.expediente.alta ? `Alta: ${fecha(p.expediente.alta)}` : 'Debify'}</p></div>
+    <div class="portada-etapa"><p class="eyebrow">Etapa actual</p><strong>${esc(fase)}</strong>${p.fase.actualizado && fecha(p.fase.actualizado) ? `<small>Actualizada el ${fecha(p.fase.actualizado)}</small>` : ''}</div>
+    <section class="portada-documental" aria-labelledby="portada-documental-titulo"><div class="portada-documental-titulo"><h2 id="portada-documental-titulo">Progreso de Documental</h2>${total > 0 && Number(d.validadosObligatorios) === total ? '<span class="portada-completa">Documentación completa</span>' : ''}</div>
+    ${total > 0 ? `<div class="portada-cifras">${pct('Aportado por ti',d.porcentajeAportado)}${pct('Validado por el equipo',d.porcentajeValidado,'validado')}</div><p class="portada-aclaracion">Cuenta los requisitos obligatorios del checklist.</p>` : '<p class="portada-aclaracion">Todavía no hay requisitos obligatorios para este expediente.</p>'}</section>
+    </header>
     <section class="seccion" aria-labelledby="titulo-seccion">${vistas[seccion](p)}</section>`;
 }
 

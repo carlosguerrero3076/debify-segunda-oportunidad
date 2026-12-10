@@ -669,11 +669,13 @@ async function cargarImpagados() {
 // ---------------------------------------------------------------------
 
 let vistaOrigenDetalle = 'expedientes';
+let pestanaFicha = 'datos';
 
 document.getElementById('btn-volver').addEventListener('click', () => cargarVista(vistaOrigenDetalle === 'preparar-demandas-documental' ? 'preparar-demandas' : vistaOrigenDetalle));
 
 async function abrirDetalle(id, origen) {
   vistaOrigenDetalle = origen || 'expedientes';
+  pestanaFicha = origen === 'impagados' ? 'impagos' : 'datos';
   document.querySelectorAll('.view').forEach((v) => v.classList.add('hidden'));
   document.getElementById('view-detalle').classList.remove('hidden');
   marcarNavegacion(vistaOrigenDetalle === 'preparar-demandas-documental' ? 'preparar-demandas' : vistaOrigenDetalle);
@@ -683,22 +685,26 @@ async function abrirDetalle(id, origen) {
   document.getElementById('ficha-titulo')?.focus({preventScroll:true});
 }
 
-function renderFichaCliente(id, expediente) {
+function renderFichaCliente(expediente) {
   return `
-    <div class="bloque-card">
-      <div class="bloque-card-header">
+    <div class="bloque-card ficha-datos-card">
+      <div class="ficha-datos-titulo">
         <h3>Datos del cliente</h3>
-        <span class="muted">Se guardan automáticamente al salir del campo</span>
+        <p class="ficha-auto">Los cambios se guardan al salir del campo.</p>
       </div>
-      ${(expediente.razon_social || expediente.tipo_previsto) ? `<dl class="ficha-alta-resumen">${expediente.razon_social ? `<div><dt>Razón social</dt><dd>${escapeHtml(expediente.razon_social)}</dd></div>` : ''}${expediente.tipo_previsto ? `<div><dt>Tipo previsto</dt><dd>${escapeHtml(TIPOS_PREVISTOS_UI[expediente.tipo_previsto] || 'Sin decidir')}</dd></div>` : ''}</dl>` : ''}
-      <div class="campos-fila">
-        <label>DNI/NIE<input type="text" id="ficha-dni" value="${escapeHtml(expediente.dni || '')}" /></label>
-        <label>Código en el panel de cobros<input type="text" id="ficha-codigo" placeholder="DEB… o CDEB…" value="${escapeHtml(expediente.codigo || '')}" /></label>
-        <label>Deuda total aproximada (€)<input type="number" step="0.01" min="0" id="ficha-deuda" value="${expediente.deuda_total ?? ''}" /></label>
+      <div class="ficha-grupos">
+        <fieldset class="ficha-grupo"><legend>Identificación</legend>
+          ${expediente.razon_social ? `<dl class="ficha-tipo"><dt>Razón social</dt><dd>${escapeHtml(expediente.razon_social)}</dd></dl>` : ''}
+          <label for="ficha-dni">DNI/NIE</label><input type="text" id="ficha-dni" value="${escapeHtml(expediente.dni || '')}" />
+          <label for="ficha-domicilio">Domicilio</label><input type="text" id="ficha-domicilio" value="${escapeHtml(expediente.domicilio || '')}" />
+        </fieldset>
+        <fieldset class="ficha-grupo"><legend>Expediente y cobros</legend>
+          <dl class="ficha-tipo"><dt>Tipo previsto</dt><dd>${escapeHtml(TIPOS_PREVISTOS_UI[expediente.tipo_previsto] || 'Sin decidir')}</dd></dl>
+          <label for="ficha-codigo">Código en el panel de cobros</label><input type="text" id="ficha-codigo" placeholder="DEB… o CDEB…" value="${escapeHtml(expediente.codigo || '')}" />
+          <label for="ficha-deuda">Deuda total aproximada (€)</label><input type="number" step="0.01" min="0" id="ficha-deuda" value="${expediente.deuda_total ?? ''}" />
+        </fieldset>
       </div>
-      <div class="campos-fila ficha-domicilio"><label>Domicilio<input type="text" id="ficha-domicilio" value="${escapeHtml(expediente.domicilio || '')}" /></label></div>
-    </div>
-  `;
+    </div>`;
 }
 
 async function renderDetalle(id) {
@@ -723,28 +729,53 @@ async function renderDetalle(id) {
       <div class="ficha-estado">
         <p class="ficha-etiqueta">Fase actual</p><strong id="ficha-fase-actual">${escapeHtml(faseActual)}</strong>
         <details class="ficha-editar-fase" ${puede('expedientes.fase') ? '' : 'hidden'}><summary>Cambiar fase</summary>
-          <form id="ficha-form-fase"><label>Nueva fase<select id="select-fase">
+          <form id="ficha-form-fase"><p class="ficha-aviso">Al guardar, el cliente verá la nueva etapa en su área privada.</p><label>Nueva fase<select id="select-fase">
             ${fases.map((f) => `<option value="${f.value}" ${f.value === expediente.fase ? 'selected' : ''}>${escapeHtml(f.label)}</option>`).join('')}
           </select></label><button class="btn-primary" type="submit" disabled>Guardar fase</button><button id="ficha-cancelar-fase" class="btn-secondary" type="button">Cancelar</button></form>
         </details>
         <p id="ficha-fase-estado" role="status" class="ficha-aviso"></p>
       </div>
-      <nav class="ficha-atajos" aria-label="Acciones del expediente">
-        ${esDocumental ? `${enlaceSeccion('ficha-checklist','Revisar checklist')}
+      ${esDocumental ? `<nav class="ficha-atajos" aria-label="Acciones del expediente">${enlaceSeccion('ficha-checklist','Revisar checklist')}
         <button class="btn-secondary" id="btn-copiar-enlace">Copiar enlace del cliente</button>
         <button class="btn-secondary" id="btn-descargar-zip">Descargar documentos (.zip)</button>
-        ${puede('expedientes.fase') && progreso.porcentajeTotal >= 100 && expediente.estado !== 'en_redaccion' ? '<button class="btn-primary" id="btn-marcar-redaccion">Marcar como «en redacción»</button>' : ''}`
-        : `${enlaceSeccion('ficha-comentarios','Comentarios internos')}${enlaceSeccion('ficha-datos','Datos del cliente')}${enlaceSeccion('ficha-propuestas',puede('propuestas') ? 'Propuestas' : 'Historial de propuestas')}${puede('impagos.ver') ? enlaceSeccion('ficha-impagos','Impagados') : ''}`}
-      </nav>
+        ${puede('expedientes.fase') && progreso.porcentajeTotal >= 100 && expediente.estado !== 'en_redaccion' ? '<button class="btn-primary" id="btn-marcar-redaccion">Marcar como «en redacción»</button>' : ''}
+      </nav>` : ''}
     </header>`;
-  cont.innerHTML = esDocumental
-    ? `${cabecera}<section id="ficha-checklist" tabindex="-1" aria-label="Checklist documental"><div class="ficha-progreso"><div><b>${progreso.porcentajeTotal}%</b> aportado</div><div><b>${progreso.porcentajeValidado}%</b> validado</div><div>${badgeEstado(expediente.estado)}</div></div>${progreso.bloques.map((b) => renderBloqueDetalle(id, b)).join('')}</section>
-       <div class="detalle-acciones"><button type="button" class="btn-secondary" id="btn-descargar-zip-final">Descargar todos los documentos (.zip)</button></div>`
-    : `${cabecera}
-       <section id="ficha-datos" tabindex="-1" aria-label="Datos del cliente">${renderFichaCliente(id, expediente)}</section>
-       <section id="ficha-comentarios" tabindex="-1" aria-label="Comentarios internos">${renderComentarios(comentariosRes.comentarios)}</section>
-       <section id="ficha-propuestas" tabindex="-1" aria-label="Propuestas">${puede('propuestas') ? renderPropuestas(propuestasRes.propuestas, expediente) : `<div class="bloque-card"><h3>Historial de propuestas</h3>${renderHistorialPropuestas(propuestasRes.propuestas)}</div>`}</section>
-       ${puede('impagos.ver') ? `<section id="ficha-impagos" tabindex="-1" aria-label="Impagados">${renderImpagos(impagosRes.impagos)}</section>` : ''}`;
+  if (esDocumental) {
+    cont.innerHTML = `${cabecera}<section id="ficha-checklist" tabindex="-1" aria-label="Checklist documental"><div class="ficha-progreso"><div><b>${progreso.porcentajeTotal}%</b> aportado</div><div><b>${progreso.porcentajeValidado}%</b> validado</div><div>${badgeEstado(expediente.estado)}</div></div>${progreso.bloques.map((b) => renderBloqueDetalle(id, b)).join('')}</section>
+       <div class="detalle-acciones"><button type="button" class="btn-secondary" id="btn-descargar-zip-final">Descargar todos los documentos (.zip)</button></div>`;
+  } else {
+    const vistas = [
+      ['datos', 'Datos del cliente', renderFichaCliente(expediente)],
+      ['comentarios', 'Comentarios internos', renderComentarios(comentariosRes.comentarios), comentariosRes.comentarios.length],
+      ['propuestas', puede('propuestas') ? 'Propuestas' : 'Historial de propuestas', puede('propuestas') ? renderPropuestas(propuestasRes.propuestas, expediente) : `<div class="bloque-card"><h3>Historial de propuestas</h3>${renderHistorialPropuestas(propuestasRes.propuestas)}</div>`],
+    ];
+    if (puede('impagos.ver')) vistas.push(['impagos', 'Impagados', renderImpagos(impagosRes.impagos)]);
+    if (!vistas.some(([k]) => k === pestanaFicha)) pestanaFicha = 'datos';
+    cont.innerHTML = `${cabecera}<div class="ficha-pestanas" role="tablist" aria-label="Secciones del expediente">
+      ${vistas.map(([k, texto, , n]) => `<button type="button" role="tab" data-ficha="${k}" id="tab-ficha-${k}" aria-controls="ficha-${k}">${texto}${n !== undefined ? ` <span class="ficha-cuenta">${n}</span>` : ''}</button>`).join('')}
+      </div>
+      ${vistas.map(([k, , contenido]) => `<section id="ficha-${k}" data-panel-ficha="${k}" role="tabpanel" tabindex="0" aria-labelledby="tab-ficha-${k}">${contenido}</section>`).join('')}`;
+    const tabs = Array.from(cont.querySelectorAll('[data-ficha]'));
+    const activar = k => {
+      pestanaFicha = k;
+      for (const btn of tabs) {
+        const elegida = btn.dataset.ficha === k;
+        btn.setAttribute('aria-selected', String(elegida));
+        btn.tabIndex = elegida ? 0 : -1;
+      }
+      cont.querySelectorAll('[data-panel-ficha]').forEach(p => { p.hidden = p.dataset.panelFicha !== k; });
+    };
+    tabs.forEach((btn, i) => {
+      btn.addEventListener('click', () => activar(btn.dataset.ficha));
+      btn.addEventListener('keydown', e => {
+        const j = { ArrowRight:(i+1)%tabs.length, ArrowLeft:(i+tabs.length-1)%tabs.length, Home:0, End:tabs.length-1 }[e.key];
+        if (j === undefined) return;
+        e.preventDefault(); activar(tabs[j].dataset.ficha); tabs[j].focus();
+      });
+    });
+    activar(pestanaFicha);
+  }
 
   cont.querySelectorAll('.ficha-salto').forEach(b => b.addEventListener('click', () => {
     const destino = document.getElementById(b.dataset.ir);
@@ -944,7 +975,7 @@ function fmtFechaHora(iso) {
 
 function renderComentarios(comentarios) {
   return `
-    <div class="bloque-card">
+    <div class="bloque-card ficha-notas">
       <div class="bloque-card-header">
         <h3>Comentarios internos</h3>
         <span class="muted">Solo visibles para el equipo, nunca para el cliente</span>

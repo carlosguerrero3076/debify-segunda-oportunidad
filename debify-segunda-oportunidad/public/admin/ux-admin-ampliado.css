@@ -61,3 +61,20 @@
 #view-documental .tabla td small{grid-column:auto;margin:.25rem 0 0}
 #view-documental .tabla .badge{white-space:normal;width:fit-content}
 @media(max-width:790px){#view-documental .exp-filtros{grid-template-columns:minmax(0,1fr)}#view-documental .exp-filtros button{justify-self:start}#view-documental .doc-resumen{grid-template-columns:repeat(3,minmax(0,1fr))}#view-documental .doc-resumen .exp-tarjeta:nth-child(n){grid-column:auto;min-height:0;padding:.55rem}#view-documental .doc-resumen .exp-tarjeta span{font-size:.71rem}#view-documental .tabla td{grid-template-columns:5rem minmax(0,1fr)}#view-documental .tabla .btn-secondary{min-height:44px}}
+/* Ficha general. El checklist documental conserva sus acciones y aspecto. */
+.ficha-pestanas{display:flex;flex-wrap:wrap;gap:.45rem;margin:0 0 .85rem;padding:.4rem;background:#eaf0f7;border:1px solid #dce7f4;border-radius:.9rem}
+.ficha-pestanas [role=tab]{min-height:44px;padding:.55rem .8rem;color:#244567;background:transparent;border:1px solid transparent;border-radius:.6rem;font-size:.87rem;font-weight:650;text-align:left;overflow-wrap:anywhere}
+.ficha-pestanas [aria-selected=true]{color:#fff;background:#194b6b;border-color:#194b6b;box-shadow:0 2px 5px #17345524}
+.ficha-pestanas [role=tab]:focus-visible,.ficha-grupo input:focus-visible,.ficha-notas textarea:focus-visible{outline:2px solid #217986;outline-offset:2px}
+.ficha-cuenta{margin-left:.18rem;padding:.1rem .42rem;border:1px solid currentColor;border-radius:1rem;font-size:.74rem;white-space:nowrap}
+.ficha-datos-card .ficha-datos-titulo{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:.35rem .9rem;margin-bottom:.55rem}
+.ficha-datos-titulo h3,.ficha-notas h3{color:#183a60;margin:0}
+.ficha-auto{margin:0;color:#41637d;font-size:.82rem}
+.ficha-grupos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.8rem}
+.ficha-grupo{min-width:0;margin:0;padding:.65rem .85rem .85rem;border:1px solid #dce7f4;border-radius:.7rem;background:#f8fbfe}
+.ficha-grupo legend{padding:0 .35rem;font-weight:750;font-size:.88rem;color:#234d70}
+.ficha-grupo label,.ficha-tipo dt{display:block;color:#385775;font-size:.82rem;font-weight:650;margin:.22rem 0}
+.ficha-grupo input{display:block;width:100%;min-height:43px;margin:0 0 .6rem;border:1px solid #c4d3e4;border-radius:.5rem;color:#173453;background:#fff;padding:.55rem;font:inherit}
+.ficha-grupo input:last-child{margin-bottom:0}.ficha-tipo{margin:.1rem 0 .65rem}.ficha-tipo dd{margin:.12rem 0;font-weight:650;overflow-wrap:anywhere}
+.ficha-notas .form-comentario{background:#f3f7fb;border:1px solid #dce7f4;border-radius:.7rem;padding:.7rem}.ficha-notas textarea{min-height:76px}.ficha-notas button{min-height:44px}.ficha-notas .comentario-cabecera{flex-wrap:wrap;gap:.25rem}.ficha-notas .comentario-texto{overflow-wrap:anywhere}
+@media(max-width:650px){.ficha-pestanas{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.32rem;margin-bottom:.65rem}.ficha-pestanas [role=tab]{padding:.35rem .5rem;font-size:.8rem}.ficha-grupos{grid-template-columns:minmax(0,1fr);gap:.55rem}.ficha-grupo{padding:.45rem .6rem .65rem}.ficha-auto{font-size:.78rem}.ficha-datos-card,.ficha-notas{padding:.9rem}}

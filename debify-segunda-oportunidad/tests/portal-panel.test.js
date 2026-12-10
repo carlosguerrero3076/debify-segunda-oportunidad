@@ -16,7 +16,8 @@ test('el portal muestra solo presupuestos aceptados del expediente e impide abri
   const base = `http://127.0.0.1:${port}`;
   const dir = mkdtempSync(path.join(tmpdir(), 'debify-panel-test-'));
   const env = {PORT:String(port), BASE_URL:base, STORAGE_DIR:dir, SYNC_KEY:'solo-pruebas-aisladas'};
-  const casos = JSON.parse(execFileSync(process.execPath, ['-e', `const d=require('./db');
+  const casos = JSON.parse(execFileSync(process.execPath, ['-e', `const d=require('./db'), auth=require('./lib/auth');
+    for (const rol of ['abogados','documental']) d.crearEmpleado({email:rol+'@example.invalid',nombre:rol,rol,pass_hash:auth.hashPassword('Prueba local 2026'),debe_cambiar:0},'test');
     const a=d.crearExpediente({nombre:'Demo propio',email:'prueba@example.invalid',codigo:'DEBDEMO1'});
     const b=d.crearExpediente({nombre:'Demo ajeno',email:'otro@example.invalid',codigo:'DEBDEMO2'});
     const c=d.crearExpediente({nombre:'Demo mismo correo',email:a.email,codigo:'DEBDEMO3'});
@@ -57,12 +58,30 @@ test('el portal muestra solo presupuestos aceptados del expediente e impide abri
   const p=expedientes[0];
   assert.deepEqual(p.propuestas.map((x)=>x.id),[casos.x.id]);
   assert.equal(p.fase.label,'Proceso en marcha');
+  assert.ok(!p.proximosPasos.some(x=>/en redacción de demanda/.test(x)));
   assert.deepEqual(
     [p.pagos.pagado,p.pagos.pendiente,p.pagos.total,p.pagos.proximaCuota],
     [250,150,400,'15/01/2027 · 75 €'],
   );
   assert.ok(p.pagos.actualizado);
   assert.ok(p.proximosPasos.includes('Revisar el justificante ficticio.'));
+  const empleado = async rol => {
+    const r = await fetch(base+'/api/auth/login',{...opts,body:JSON.stringify({email:rol+'@example.invalid',password:'Prueba local 2026'})});
+    assert.equal(r.status,200); return r.headers.get('set-cookie').split(';')[0];
+  };
+  const fase = async rol => fetch(base+`/api/admin/expedientes/${casos.a.id}/fase`,{...opts,method:'PUT',headers:{...opts.headers,Cookie:await empleado(rol)},body:JSON.stringify({fase:'redaccion_demanda'})});
+  assert.equal((await fase('documental')).status,403);
+  assert.equal((await fase('abogados')).status,200);
+  assert.equal((await sync(env.SYNC_KEY)).status,200); // Un resumen distinto no pisa la etapa guardada por el equipo.
+  const trasCambio=(await get('/api/portal/yo').then(r=>r.json())).expedientes[0];
+  assert.equal(trasCambio.fase.value,'redaccion_demanda');
+  assert.equal(trasCambio.fase.label,'Redacción de demanda');
+  assert.ok(trasCambio.fase.actualizado);
+  assert.ok(trasCambio.proximosPasos.some(x=>x.includes('El expediente está en redacción de demanda.')));
+  assert.ok(!trasCambio.proximosPasos.some(x=>/avisaremos/i.test(x)));
+  assert.equal(trasCambio.pagos.pagado,250);
+  assert.ok(!trasCambio.proximosPasos.includes('Revisar el justificante ficticio.'));
+
   const ajeno=await get('/api/portal/yo',await cookieDe(casos.b)).then(r=>r.json());
   assert.equal(ajeno.expedientes[0].pagos,null);
   const otroMismo=await get('/api/portal/yo',await cookieDe(casos.c)).then(r=>r.json());

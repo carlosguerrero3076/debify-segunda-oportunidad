@@ -998,14 +998,14 @@ function getResumenPanelDeExpediente(exp) {
 
 // ---------- Perfil privado del cliente ----------
 const PASOS_POR_FASE = {
-  documental: 'Reunir y subir la documentación pendiente. Cuando esté completa y validada, tu abogada empezará a redactar la demanda.',
-  redaccion_demanda: 'Tu abogada está redactando la demanda. Te avisaremos cuando se presente en el juzgado.',
+  documental: 'En esta etapa se reúne y revisa la documentación del expediente.',
+  redaccion_demanda: 'El expediente está en redacción de demanda. Esta etapa no indica que la demanda esté presentada.',
   demanda_presentada: 'La demanda está presentada. Ahora hay que esperar a que el juzgado la admita a trámite.',
-  proceso_en_marcha: 'El procedimiento está en marcha en el juzgado. Te informaremos de cada resolución.',
+  proceso_en_marcha: 'El procedimiento consta como en marcha en el juzgado.',
   nombramiento_ac: 'El juzgado ha nombrado administración concursal. Puede que necesitemos información adicional.',
   solicitud_epi: 'Se ha solicitado la exoneración del pasivo insatisfecho (EPI). Estamos a la espera de la resolución.',
-  concesion_exoneracion: 'Se ha concedido la exoneración. Te explicaremos los efectos y los siguientes trámites.',
-  denegacion: 'Tu abogada se pondrá en contacto contigo para explicarte la resolución y las opciones.',
+  concesion_exoneracion: 'Consta concedida la exoneración.',
+  denegacion: 'La resolución de exoneración consta como denegada.',
 };
 
 function perfilCliente(exp, { soloCodigoPanel = false } = {}) {
@@ -1041,15 +1041,23 @@ function perfilCliente(exp, { soloCodigoPanel = false } = {}) {
   } else {
     panel = getResumenPanelDeExpediente(exp);
   }
+  // Una fase guardada expresamente en Debify tiene prioridad en el portal del cliente.
+  // El resumen sincronizado sigue siendo la fuente de pagos y sirve de respaldo para la fase anterior.
+  const cambioLocal = soloCodigoPanel ? db.prepare(`SELECT created_at FROM auditoria
+    WHERE expediente_id = ? AND accion = 'fase_cambiada' ORDER BY id DESC LIMIT 1`).get(exp.id) : null;
+  const faseVisible = cambioLocal
+    ? { value: fase.value, label: fase.label, actualizado: cambioLocal.created_at }
+    : { value: fase.value, label: panel?.fase || fase.label, actualizado: panel?.fase ? panel.actualizado_at : null };
+  const faseSincronizadaDistinta = panel?.fase && panel.fase !== faseVisible.label;
   const pasos = [];
   if (aCorregir.length) pasos.push(aCorregir.length === 1 ? 'Corrige el documento que te hemos devuelto.' : `Corrige los ${aCorregir.length} documentos que te hemos devuelto.`);
   if (pendientes.length) pasos.push(pendientes.length === 1 ? 'Aporta el documento obligatorio pendiente.' : `Aporta los ${pendientes.length} documentos obligatorios pendientes.`);
   if (enRevision.length) pasos.push(enRevision.length === 1 ? 'El equipo está revisando un documento que ya has subido.' : `El equipo está revisando ${enRevision.length} documentos que ya has subido.`);
-  if (panel && Array.isArray(panel.proximos_pasos)) panel.proximos_pasos.forEach((p) => pasos.push(String(p)));
-  if (!soloCodigoPanel || !panel?.fase || panel.fase === fase.label) pasos.push(PASOS_POR_FASE[fase.value] || '');
+  if (panel && !faseSincronizadaDistinta && Array.isArray(panel.proximos_pasos)) panel.proximos_pasos.forEach((p) => pasos.push(String(p)));
+  if (faseVisible.label === fase.label && (fase.value !== 'redaccion_demanda' || cambioLocal || !soloCodigoPanel)) pasos.push(PASOS_POR_FASE[fase.value]);
   return {
     expediente: { id: exp.id, codigo: exp.codigo || (panel && panel.codigo) || null, nombre: exp.nombre, alta: exp.created_at },
-    fase: { value: fase.value, label: (panel && panel.fase) || fase.label, actualizado: panel?.fase ? panel.actualizado_at : null },
+    fase: faseVisible,
     documentacion: {
       porcentajeAportado: progreso.porcentajeTotal,
       porcentajeValidado: progreso.porcentajeValidado,
