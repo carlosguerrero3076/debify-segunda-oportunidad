@@ -20,6 +20,7 @@ const db = require('./db');
 const { enviarEmail } = require('./lib/mailer');
 const { crearZip } = require('./lib/zip');
 const auth = require('./lib/auth');
+const restablecimiento = require('./lib/restablecimiento');
 const { comprobarAvisosValidacion, comprobarTodosAvisosValidacion } = require('./lib/avisos-validacion');
 const { ejecutarRecordatorios } = require('./scripts/enviar-recordatorios');
 const { ejecutarAvisosImpago } = require('./scripts/enviar-avisos-impago');
@@ -905,6 +906,7 @@ async function handleAuthApi(req, res, url) {
     const e = empleadoDeLaPeticion(req);
     return sendJson(res, 200, {
       sinEmpleados: db.contarEmpleados() === 0,
+      permiteRestablecer: restablecimiento.habilitado,
       empleado: empleadoPublico(e),
       roles: Object.fromEntries(Object.entries(auth.ROLES).map(([k, v]) => [k, v.label])),
     });
@@ -949,6 +951,40 @@ async function handleAuthApi(req, res, url) {
     iniciarSesionEmpleado(req, res, e.id);
     db.registrarAuditoria(0, e.email, 'login', ip);
     return sendJson(res, 200, { empleado: empleadoPublico(db.getEmpleadoPorId(e.id)) });
+  }
+
+  // El correo solo se envía al destinatario ya registrado. Un resultado
+  // idéntico y la entrega diferida no confirman si existe la cuenta.
+  if (req.method === 'POST' && sub.length === 1 && sub[0] === 'recuperar') {
+    if (!restablecimiento.habilitado) return sendError(res, 503, 'Ahora no se puede enviar el correo. Ponte en contacto con un administrador.');
+    const { email: entrada } = await readJsonBody(req, 4096) || {};
+    const email = typeof entrada === 'string' ? entrada.trim().toLowerCase() : '';
+    if (email.length > 254 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return sendError(res, 400, 'Escribe un correo válido');
+    sendJson(res, 200, { ok: true, mensaje: restablecimiento.RESPUESTA });
+    setImmediate(() => restablecimiento.enviarEnlace(email).catch(() => console.error('No se pudo tramitar el restablecimiento de una cuenta de equipo')));
+    return;
+  }
+
+  // Abrir el enlace nunca cambia la cuenta. Solo un POST válido consume el
+  // token y cambia la contraseña; tampoco abre una sesión automáticamente.
+  if (req.method === 'POST' && sub.length === 1 && sub[0] === 'restablecer') {
+    if (!restablecimiento.habilitado) return sendError(res, 503, 'El restablecimiento no está disponible');
+    const { token, nueva } = await readJsonBody(req, 4096) || {};
+    if (typeof nueva !== 'string') return sendError(res, 400, 'Escribe la nueva contraseña');
+    if (nueva.length > 128) return sendError(res, 400, 'La contraseña no puede tener más de 128 caracteres');
+    const error = auth.validarPassword(nueva);
+    if (error) return sendError(res, 400, error);
+    const mensaje = 'El enlace no es válido, ya se usó o ha caducado. Solicita uno nuevo.';
+    if (typeof token !== 'string' || !restablecimiento.TOKEN_VALIDO.test(token)) return sendError(res, 400, mensaje);
+    const tokenHash = auth.sha256(token);
+    const empleado = db.empleadoParaRestablecimiento(tokenHash);
+    if (!empleado) return sendError(res, 400, mensaje);
+    // Aplicar el límite de operaciones costosas solo tras verificar el token.
+    if (!auth.limitar('restablecer-global', 200, 15 * 60000)) return sendError(res, 429, 'Demasiados intentos. Inténtalo más tarde.');
+    if (!db.completarRestablecimientoEmpleado(tokenHash, auth.hashPassword(nueva))) return sendError(res, 400, mensaje);
+    auth.limpiarIntentos('login-email:' + empleado.email.toLowerCase());
+    res.setHeader('Set-Cookie', auth.cookieSesion(COOKIE_EMPLEADO, '', { maxAgeSeg: 0, segura: COOKIE_SEGURA }));
+    return sendJson(res, 200, { ok: true });
   }
 
   // POST /api/auth/logout
