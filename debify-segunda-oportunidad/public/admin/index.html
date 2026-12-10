@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Debify · Panel interno</title>
-<link rel="stylesheet" href="/admin/admin.css" />
+<link rel="stylesheet" href="/admin/admin.css?v=recuperacion-1" />
 </head>
 <body>
   <div id="gate" class="gate hidden">
@@ -15,7 +15,27 @@
       <input type="email" id="gate-email" placeholder="Email" autocomplete="username" required />
       <input type="password" id="gate-password" placeholder="Contraseña" autocomplete="current-password" required />
       <button type="submit">Entrar</button>
-      <p class="muted" style="font-size:.85rem">¿Has olvidado la contraseña? Pide a un administrador que te la restablezca.</p>
+      <button type="button" class="gate-link hidden" id="abrir-recuperar">¿Has olvidado la contraseña?</button>
+      <p class="muted" id="recuperar-manual">¿Has olvidado la contraseña? Pide a un administrador que te la restablezca.</p>
+    </form>
+    <form id="recuperar-form" class="gate-card hidden">
+      <h1>Recuperar contraseña</h1>
+      <p class="muted">Indica el correo de tu cuenta de equipo. Te enviaremos un enlace de un solo uso que caduca en 30 minutos.</p>
+      <label for="recuperar-email">Correo del equipo</label>
+      <input type="email" id="recuperar-email" autocomplete="username" maxlength="254" required />
+      <button type="submit">Enviar enlace</button>
+      <button type="button" class="gate-link" data-gate-volver>Volver al inicio de sesión</button>
+    </form>
+    <form id="restablecer-form" class="gate-card hidden">
+      <h1>Nueva contraseña</h1>
+      <p class="muted" id="restablecer-requisitos">Usa al menos 12 caracteres y combina letras y números.</p>
+      <label for="restablecer-nueva">Nueva contraseña</label>
+      <input type="password" id="restablecer-nueva" autocomplete="new-password" aria-describedby="restablecer-requisitos" minlength="12" maxlength="128" required />
+      <label for="restablecer-confirmar">Repite la nueva contraseña</label>
+      <input type="password" id="restablecer-confirmar" autocomplete="new-password" minlength="12" maxlength="128" required />
+      <button type="submit">Guardar nueva contraseña</button>
+      <button type="button" class="gate-link" id="restablecer-otro">Solicitar otro enlace</button>
+      <button type="button" class="gate-link" data-gate-volver>Volver al inicio de sesión</button>
     </form>
     <!-- Primera cuenta admin (solo cuando todavía no existe ninguna) -->
     <form id="bootstrap-form" class="gate-card hidden">
@@ -37,7 +57,8 @@
       <button type="submit">Guardar contraseña</button>
       <button type="button" id="pw-cancelar" class="btn-link hidden">Cancelar</button>
     </form>
-    <p id="gate-error" class="error hidden" style="text-align:center"></p>
+    <p id="gate-error" class="gate-message error hidden" role="alert"></p>
+    <p id="gate-estado" class="gate-message hidden" role="status"></p>
   </div>
 
   <div id="app" class="app hidden">
@@ -180,6 +201,6 @@
     <div class="modal" id="modal"></div>
   </div>
 
-  <script src="/admin/admin.js"></script>
+  <script src="/admin/admin.js?v=recuperacion-1"></script>
 </body>
 </html>
