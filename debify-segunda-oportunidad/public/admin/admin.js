@@ -607,6 +607,11 @@ function abrirAltaExpediente(origen) {
         <label>Deuda total aproximada (€, opcional)<input type="number" step="0.01" min="0" name="deuda_total" /></label>
       </div></details>
       ${puede('comentarios') ? '<label>Comentario interno (opcional)<textarea name="comentario_interno" rows="3" maxlength="4000" aria-describedby="alta-exp-privado"></textarea></label><p id="alta-exp-privado" class="muted">Solo lo ve el equipo. No se incluye en el correo ni en el portal del cliente.</p>' : ''}
+      ${puede('propuestas')?`<details class="alta-exp-opcionales"><summary>Registrar aceptación de una propuesta previa (opcional)</summary>
+        <p class="muted">Solo si has verificado el pago y tienes la referencia exacta de una oferta ya registrada. No registra una firma ni comprueba el pago.</p>
+        <div class="alta-exp-campos"><label>Origen de la propuesta<select name="fuente_oferta"><option value="">Sin vincular</option><option value="parallel">Parallel</option><option value="claude">Claude</option></select></label>
+        <label>Referencia exacta de la oferta<input name="ref_oferta" maxlength="100" autocomplete="off" /></label></div>
+        <label class="oferta-pago-confirmacion"><input type="checkbox" name="confirma_pago_oferta" value="si" /> He comprobado el pago y marco esta oferta como aceptada</label></details>`:''}
       <p id="alta-exp-estado" role="status"></p>
       <div class="modal-acciones">
         <button type="button" class="btn-secondary" id="modal-cancelar">Cancelar</button>
@@ -945,7 +950,7 @@ async function renderDetalle(id) {
     renderDetalle(id);
   });
 
-  vincularFormularioPropuesta(cont, id, expediente, () => renderDetalle(id));
+  vincularFormularioPropuesta(cont, id, expediente, async () => { const r=await api(`/expedientes/${id}/propuestas`); const historial=cont.querySelector('#historial-propuestas'); if(historial)historial.innerHTML=renderHistorialPropuestas(r.propuestas); });
 
   document.getElementById('form-impago')?.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1277,9 +1282,29 @@ function actualizarCamposPlantilla(cont) {
   cont.querySelector('#campos-forma-pronto').classList.toggle('hidden', formaPago !== 'pronto');
 }
 
+async function cargarHistoricoPropuestas(turno) {
+  const cuerpo=document.getElementById('prop-historico-filas'), estado=document.getElementById('prop-historico-estado');
+  const buscar=document.getElementById('prop-historico-buscar'), filtro=document.getElementById('prop-historico-filtro');
+  cuerpo.replaceChildren(); estado.textContent='Cargando propuestas…'; buscar.oninput=filtro.onchange=null;
+  const fecha=v=>{const d=new Date(v);return v && Number.isFinite(+d)?new Intl.DateTimeFormat('es-ES',{dateStyle:'medium',timeStyle:'short',timeZone:'Europe/Madrid'}).format(d):'Sin fecha';};
+  try {
+    const {propuestas,aceptacionesManuales=[]}=await api('/propuestas');
+    const registros=[...propuestas,...aceptacionesManuales.map(p=>({...p,id:p.referencia,estado:'aceptada_manual',aceptada_at:p.aceptada_manual_at}))].sort((a,b)=>String(b.creada_at||b.enviada_at||'').localeCompare(String(a.creada_at||a.enviada_at||'')));
+    if(turno!==cargaVistaPropuestas)return;
+    const pintar=()=>{
+      const q=buscar.value.trim().toLocaleLowerCase('es');
+      const lista=registros.filter(p=>(!filtro.value||(['borrador','confirmado','no_confirmado','legado','procesando'].includes(filtro.value)?p.estado_envio===filtro.value:p.estado===filtro.value))&&[p.nombre,p.codigo,String(p.id),'#'+p.id].some(v=>String(v||'').toLocaleLowerCase('es').includes(q)));
+      estado.textContent=filtro.value==='firmada'?'Firma no disponible: no hay una fuente de firmas vinculada a Debify.':lista.length?`${lista.length} de ${registros.length} propuestas`:registros.length?'No hay resultados para esos filtros.':'Aún no hay propuestas registradas en Debify.';
+      cuerpo.innerHTML=lista.map(p=>`<tr><td data-label="Cliente"><strong>${escapeHtml(p.nombre||'Sin cliente asignado')}</strong><small>${p.fuente?`${escapeHtml(p.fuente)} · `:'#'}${escapeHtml(p.id)}${p.codigo?' · '+escapeHtml(p.codigo):''}</small></td><td data-label="Registro de envío"><div>${escapeHtml(({borrador:"Borrador · sin enviar",procesando:"Envío pendiente de confirmación",confirmado:"Aceptado por el proveedor",no_confirmado:"Intento sin confirmación",legado:"Registro previo · sin acuse"})[p.estado_envio]||"Registro externo")}<small>${escapeHtml(fecha(p.enviada_at||p.intento_at||p.creada_at))}</small>${p.estado_envio==='borrador'?`<button type="button" data-editar-borrador="${Number(p.id)}" class="btn-secondary">Editar borrador</button>`:''}</div></td><td data-label="Aceptación"><div>${p.estado.startsWith('aceptada')?`<span class="badge badge-completo">${p.estado==='aceptada_manual'?'Aceptación manual al alta':'Aceptada online'}</span><small>${escapeHtml(fecha(p.aceptada_at))}</small>`:'Sin aceptación registrada'}</div></td><td data-label="Firma"><div>Sin fuente vinculada</div></td></tr>`).join('');
+    };
+    buscar.oninput=filtro.onchange=pintar; pintar();
+  }catch{if(turno===cargaVistaPropuestas) estado.textContent='No se pudo cargar el histórico. Vuelve a abrir Propuestas para reintentar.';}
+}
+
 let cargaVistaPropuestas = 0;
 async function cargarVistaPropuestas() {
   const turno = ++cargaVistaPropuestas;
+  cargarHistoricoPropuestas(turno);
   const cont = document.getElementById('contenido-propuestas');
   const nueva = document.getElementById('btn-nueva-propuesta');
   cont.replaceChildren();
@@ -1289,7 +1314,13 @@ async function cargarVistaPropuestas() {
     if (existente) { existente.focus(); return; }
     abrirEditor();
   };
-  function abrirEditor() {
+  document.getElementById('prop-historico-filas').onclick=async e=>{
+    const id=Number(e.target.closest('[data-editar-borrador]')?.dataset.editarBorrador);
+    if(!id)return;
+    try{const {propuesta}=await api('/propuestas/'+id);await abrirEditor(propuesta);cont.scrollIntoView({block:'start'});}
+    catch(err){document.getElementById('prop-historico-estado').textContent=err.message;}
+  };
+  async function abrirEditor(borrador=null) {
     nueva.setAttribute('aria-expanded', 'true');
     cont.innerHTML = renderPropuestas([], {}, { editorIndependiente: true });
     const estado = cont.querySelector('#estado-propuestas');
@@ -1303,6 +1334,10 @@ async function cargarVistaPropuestas() {
     let secuencia = 0;
     let seleccionado = null;
     let intento = false;
+    let destinoBorrador=borrador?.expediente_id||null;
+    if(destinoBorrador)cont.querySelector('#btn-guardar-borrador').disabled=true;
+    cont.querySelector('#btn-cerrar-propuesta').onclick=()=>{cont.replaceChildren();nueva.setAttribute('aria-expanded','false');nueva.focus();};
+    if(borrador){cont.querySelector('#textarea-propuesta').value=borrador.texto||'';cont.querySelector('#select-tipo-propuesta').value=borrador.tipo||'libre';}
     const vigente = () => turno === cargaVistaPropuestas && selector.isConnected;
     const actualizarBoton = () => {
       enviar.disabled = !seleccionado || intento;
@@ -1326,6 +1361,7 @@ async function cargarVistaPropuestas() {
       const n = ++secuencia;
       const id = Number(selector.value);
       seleccionado = null;
+      cont.querySelector('#btn-guardar-borrador').disabled=!!id;
       actualizarBoton();
       historial.replaceChildren();
       destinatario.textContent = id ? 'Verificando el destinatario…' : 'Aún no has elegido destinatario.';
@@ -1335,6 +1371,7 @@ async function cargarVistaPropuestas() {
         if (!vigente() || n !== secuencia) return;
         if (!expediente.email) { destinatario.textContent = 'El expediente no tiene correo. No se puede enviar la propuesta.'; return; }
         seleccionado = { id, expediente };
+        cont.querySelector('#btn-guardar-borrador').disabled=false;
         destinatario.textContent = 'Destinatario: ' + expediente.email;
         historial.innerHTML = renderHistorialPropuestas(propuestas, true);
         actualizarBoton();
@@ -1343,16 +1380,15 @@ async function cargarVistaPropuestas() {
     buscar.oninput = mostrarResultados;
     selector.onchange = abrir;
     vincularFormularioPropuesta(cont, null, {}, async () => {
-      cont.querySelector('#form-propuesta').reset();
-      actualizarCamposPlantilla(cont);
-      intento = false;
-      await abrir();
+      await cargarHistoricoPropuestas(turno);
+      intento=false;
     }, () => seleccionado, (valor) => {
       intento = valor;
       selector.disabled = valor;
       buscar.disabled = valor;
       actualizarBoton();
-    });
+    },borrador||null);
+    actualizarCamposPlantilla(cont);
     actualizarBoton();
     cont.querySelector('#select-tipo-propuesta').focus();
     api('/expedientes').then(res => {
@@ -1360,12 +1396,14 @@ async function cargarVistaPropuestas() {
       expedientes = res.expedientes;
       selector.disabled = false;
       buscar.disabled = false;
+      if(destinoBorrador){const e=expedientes.find(e=>e.id===destinoBorrador);if(e)selector.add(new Option(e.nombre,e.id));selector.value=String(destinoBorrador);}
       mostrarResultados();
+      if(destinoBorrador&&selector.value){destinoBorrador=null;abrir();}
     }).catch(err => { if (vigente()) estado.textContent = 'No se pudieron cargar los expedientes. Puedes continuar redactando.'; });
   }
 }
 
-function vincularFormularioPropuesta(cont, id, expediente, alEnviar, destinoActual = () => ({ id, expediente }), bloquear = () => {}) {
+function vincularFormularioPropuesta(cont, id, expediente, alEnviar, destinoActual = () => ({ id, expediente }), bloquear = () => {}, borradorInicial=null) {
   if (!puede('propuestas')) return;
   const selectTipoPropuesta = cont.querySelector('#select-tipo-propuesta');
   if (selectTipoPropuesta) {
@@ -1386,35 +1424,38 @@ function vincularFormularioPropuesta(cont, id, expediente, alEnviar, destinoActu
     });
   }
 
-  cont.querySelector('#form-propuesta')?.addEventListener('submit', async (e) => {
+  const form=cont.querySelector('#form-propuesta');
+  if(!form)return;
+  let idBorrador=borradorInicial?.id||null, revision=borradorInicial?.revision||0, ocupado=false;
+  const clave=crypto.randomUUID(), guardar=form.querySelector('#btn-guardar-borrador'), aviso=form.querySelector('#estado-borrador');
+  async function registrar(){
+    const fd=new FormData(form), destino=destinoActual();
+    const body=JSON.stringify({clave,revision,texto:String(fd.get('texto')||'').trim(),tipo:fd.get('tipo'),expediente_id:destino?.id||null});
+    const r=await api(idBorrador?`/propuestas/${idBorrador}`:'/propuestas',{method:idBorrador?'PUT':'POST',body});
+    idBorrador=r.propuesta.id; revision=r.propuesta.revision;
+    return idBorrador;
+  }
+  guardar.onclick=async()=>{
+    if(ocupado)return;
+    ocupado=true;guardar.disabled=true;bloquear(true);
+    try{const n=await registrar();await alEnviar();aviso.textContent=`Borrador #${n} guardado. No se ha enviado ningún correo.`;}
+    catch(e){aviso.textContent=e.message;}
+    finally{ocupado=false;guardar.disabled=false;bloquear(false);}
+  };
+  form.addEventListener('submit',async e=>{
     e.preventDefault();
-    const fd = new FormData(e.target);
-    const texto = (fd.get('texto') || '').toString().trim();
-    const tipo = (fd.get('tipo') || '').toString();
-    const destino = destinoActual();
-    if (!texto || !destino?.id || !destino.expediente.email) return;
-    const btn = e.target.querySelector('button[type=submit]');
-    if (!window.confirm(`Enviar esta propuesta a ${destino.expediente.email}?`)) return;
-    bloquear(true);
-    btn.disabled = true;
-    btn.textContent = 'Enviando...';
-    try {
-      const { link } = await api(`/expedientes/${destino.id}/propuestas`, { method: 'POST', body: JSON.stringify({ texto, tipo }) });
-      await alEnviar();
-      abrirModal(`
-        <h3>Propuesta registrada</h3>
-        <p>El sistema ha intentado enviar el correo. Este es el enlace para leer y aceptar la propuesta; no confirma la entrega:</p>
-        <input type="text" readonly value="${escapeHtml(link)}" onclick="this.select()" />
-        <div class="modal-acciones"><button class="btn-primary" id="modal-ok">Entendido</button></div>
-      `);
-      document.getElementById('modal-ok').addEventListener('click', cerrarModal);
-    } catch (err) {
-      alert('Error: ' + err.message);
-      btn.disabled = false;
-    } finally {
-      btn.textContent = 'Enviar propuesta al cliente';
-      bloquear(false);
-    }
+    if(ocupado)return;
+    const destino=destinoActual(),texto=String(new FormData(form).get('texto')||'').trim();
+    if(!texto||!destino?.id||!destino.expediente?.email){aviso.textContent='Completa el texto y verifica el destinatario antes de enviar.';return;}
+    if(!window.confirm(`Enviar esta propuesta a ${destino.expediente.email}?`))return;
+    ocupado=true;guardar.disabled=true;bloquear(true);
+    const b=form.querySelector('button[type=submit]');b.disabled=true;let finalizada=false;
+    try{
+      const n=await registrar(),r=await api(`/propuestas/${n}/enviar`,{method:'POST',body:JSON.stringify({revision,email_confirmado:destino.expediente.email})});
+      finalizada=true;await alEnviar();
+      aviso.textContent=r.estado_envio==='confirmado'?`La propuesta #${n} quedó registrada y el proveedor aceptó el correo. Esto no confirma la entrega.`:`La propuesta #${n} sigue en el listado. El envío no está confirmado; no vuelvas a enviarla sin comprobarlo.`;
+    }catch(err){aviso.textContent=err.message;await alEnviar();}
+    finally{ocupado=finalizada;guardar.disabled=finalizada;bloquear(false);b.disabled=finalizada;}
   });
 }
 
@@ -1425,6 +1466,7 @@ function renderPropuestas(propuestas, expediente, { editorIndependiente = false 
         <h3>${editorIndependiente ? 'Nueva propuesta' : 'Propuesta de honorarios'}</h3>
         <span class="muted">Aceptación sencilla (check + nombre), no es firma electrónica formal</span>
       </div>
+      ${editorIndependiente ? '<button type="button" class="btn-secondary" id="btn-cerrar-propuesta">Cerrar editor</button>' : ''}
       <form id="form-propuesta" class="form-comentario">
         <label for="select-tipo-propuesta" class="muted">Plantilla</label>
         <select id="select-tipo-propuesta" name="tipo">
@@ -1474,6 +1516,7 @@ function renderPropuestas(propuestas, expediente, { editorIndependiente = false 
           <div class="exp-filtros"><label>Buscar por nombre, código o correo<input id="buscar-expediente-propuesta" type="search" autocomplete="off" disabled /></label><label>Expediente<select id="elegir-expediente-propuesta" aria-label="Expediente" disabled><option value="">Selecciona un expediente</option></select></label></div>
           <p id="estado-propuestas" class="exp-recuento" role="status">Cargando expedientes…</p><p id="destinatario-propuesta" role="status">Aún no has elegido destinatario.</p></fieldset>
           <p id="aviso-envio-propuesta" class="muted">Para enviar, selecciona el expediente destinatario.</p>` : ''}
+        <p id="estado-borrador" role="status"></p><button type="button" id="btn-guardar-borrador" class="btn-secondary">Guardar borrador</button>
         <button type="submit" class="btn-primary" ${editorIndependiente ? 'disabled aria-describedby="aviso-envio-propuesta"' : ''}>Enviar propuesta al cliente</button>
       </form>
       ${editorIndependiente ? '<div id="historial-propuestas"></div>' : renderHistorialPropuestas(propuestas)}
@@ -1482,23 +1525,24 @@ function renderPropuestas(propuestas, expediente, { editorIndependiente = false 
 
 function renderHistorialPropuestas(propuestas, resumen = false) {
   const aceptadas = propuestas.filter(p => p.estado === 'aceptada').length;
-  return `${resumen ? `<div class="panel-resumen-propuesta"><span class="exp-fase-chip exp-amber">${propuestas.length - aceptadas} pendientes de aceptar</span> <span class="exp-fase-chip exp-green">${aceptadas} aceptadas</span></div>` : ''}${
+  const pendientes = propuestas.filter(p => p.estado !== 'aceptada' && p.estado_envio === 'confirmado').length;
+  return `${resumen ? `<div class="panel-resumen-propuesta"><span class="exp-fase-chip exp-amber">${pendientes} pendientes de aceptar</span> <span class="exp-fase-chip exp-green">${aceptadas} aceptadas</span></div>` : ''}${
         propuestas.length === 0
-          ? '<p class="muted" style="margin-top:.75rem">Todavía no se ha enviado ninguna propuesta.</p>'
+          ? '<p class="muted" style="margin-top:.75rem">Todavía no hay propuestas registradas.</p>'
           : `<div class="lista-comentarios">
               ${propuestas
                 .map(
                   (p) => `
                 <div class="comentario">
                   <div class="comentario-cabecera">
-                    ${badgePropuesta(p.estado)}
+                    ${p.estado_envio==='borrador'?'<span class="badge badge-progreso">Borrador · sin enviar</span>':p.estado_envio==='procesando'?'<span class="badge badge-progreso">Envío pendiente de confirmación</span>':p.estado_envio==='no_confirmado'?'<span class="badge badge-progreso">Intento sin confirmación</span>':p.estado_envio==='legado'&&p.estado!=='aceptada'?'<span class="badge badge-progreso">Registro previo · sin acuse</span>':badgePropuesta(p.estado)}
                     <span class="badge badge-fase">${escapeHtml(etiquetaTipoPropuesta(p.tipo))}</span>
-                    <span class="muted">Enviada el ${fmtFechaHora(p.enviada_at)}</span>
+                    <span class="muted">${p.enviada_at ? fmtFechaHora(p.enviada_at) : 'Sin envío confirmado'}</span>
                   </div>
                   ${
                     p.estado === 'aceptada'
                       ? `<div class="item-valor" style="color:var(--verde)">Aceptada por ${escapeHtml(p.aceptada_nombre)} el ${fmtFechaHora(p.aceptada_at)} — <a href="/propuesta/?token=${p.token}" target="_blank" rel="noopener">ver / descargar</a></div>`
-                      : `<div class="item-valor"><a href="/propuesta/?token=${p.token}" target="_blank" rel="noopener">ver enlace del cliente</a></div>`
+                      : !['legado','confirmado'].includes(p.estado_envio)?'':`<div class="item-valor"><a href="/propuesta/?token=${p.token}" target="_blank" rel="noopener">ver enlace del cliente</a></div>`
                   }
                   <div class="comentario-texto muted" style="margin-top:.4rem">${escapeHtml(p.texto)}</div>
                 </div>`
