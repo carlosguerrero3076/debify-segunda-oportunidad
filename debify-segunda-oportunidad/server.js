@@ -185,6 +185,8 @@ function permisoRuta(method, sub) {
   if (a === 'empleados') return 'empleados';
   if (a === 'sync') return 'sync';
   if (a === 'config') return method === 'GET' ? 'expedientes.ver' : 'config';
+  if (a === 'abogados') return 'expedientes.fase';
+  if (a === 'documental') return 'expedientes.ver';
   if (a === 'preparar-demandas') return 'expedientes.fase';
   if (a === 'fases') return 'expedientes.ver';
   if (a === 'recordatorios') return 'recordatorios';
@@ -202,6 +204,20 @@ function permisoRuta(method, sub) {
     if (c === 'perfil-cliente') return 'expedientes.ver';
   }
   return 'admin-solo';
+}
+
+// Los roles operativos no pueden entrar en áreas ajenas usando la API directa.
+function accesoAreaAdmin(rol, metodo, sub) {
+  if (!['abogados','documental'].includes(rol)) return true;
+  const [a, id, c] = sub;
+  if (a === 'documental' || a === 'fases') return metodo === 'GET' && sub.length === 1;
+  if (rol === 'abogados' && ['abogados','preparar-demandas'].includes(a)) return metodo === 'GET' && sub.length === 1;
+  if (a === 'recordatorios') return rol === 'documental';
+  if (a === 'expedientes' && sub.length === 1) return rol === 'documental' && metodo === 'POST';
+  if (a !== 'expedientes' || !/^\d+$/.test(id || '')) return false;
+  if (sub.length === 2) return metodo === 'GET';
+  if (['item','descargar'].includes(c)) return true;
+  return rol === 'abogados' && ['fase','marcar-redaccion','datos-cliente','codigo','comentarios'].includes(c);
 }
 
 // ---------------------------------------------------------------------
@@ -239,7 +255,7 @@ async function handleAdminApi(req, res, url) {
   const parts = url.pathname.split('/').filter(Boolean); // ['api','admin', ...]
   const sub = parts.slice(2); // tras 'api','admin'
   const permiso = permisoRuta(req.method, sub);
-  if (!auth.tienePermiso(empleado.rol, permiso)) {
+  if (!accesoAreaAdmin(empleado.rol, req.method, sub) || !auth.tienePermiso(empleado.rol, permiso)) {
     return sendError(res, 403, `Tu rol (${auth.ROLES[empleado.rol]?.label || empleado.rol}) no tiene permiso para esta acción`);
   }
   const actor = empleado.email;
@@ -333,6 +349,17 @@ async function handleAdminApi(req, res, url) {
         validado:p.validadosObligatorios, total:p.totalObligatorios });
     }
     return sendJson(res,200,{ filas });
+  }
+
+  // Listas específicas por área: sólo devuelven los campos que muestra cada vista.
+  if (req.method === 'GET' && sub.length === 1 && ['abogados','documental'].includes(sub[0])) {
+    const esDocumental = sub[0] === 'documental';
+    const expedientes = db.listarExpedientes().map(({id,nombre,codigo,email,abogado,fase,estado}) => {
+      if (!esDocumental) return { id,nombre,codigo,abogado,fase };
+      const p=db.calcularProgreso(id);
+      return { id,nombre,codigo,email,fase,estado,avanceDocumental:{ total:p.totalObligatorios, aportados:p.completadosObligatorios, validados:p.validadosObligatorios } };
+    });
+    return sendJson(res, 200, { expedientes });
   }
 
   // GET /api/admin/expedientes
