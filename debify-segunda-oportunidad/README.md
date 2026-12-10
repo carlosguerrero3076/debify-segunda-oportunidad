@@ -152,6 +152,19 @@ uploads/                       Documentos subidos por los clientes
   provisional que se muestra una sola vez; el empleado debe cambiarla al entrar.
 - Todo queda en la tabla `auditoria` con el email de quien lo hizo.
 
+### Chat interno (`/admin/?vista=chat`)
+
+- General está disponible para todo el equipo activo. Administración asigna los
+  otros cuatro canales. Por defecto no tienen miembros; al añadir a alguien, solo
+  puede ver los mensajes nuevos. La baja corta el acceso en el servidor.
+- Los mensajes directos se limitan a la pareja de empleados. Administración no
+  puede leer los directos ajenos desde el panel ni abrir canales a los que no pertenece.
+- Solo cuentas individuales del equipo. Mensajes de texto, sin expedientes,
+  adjuntos, integración externa, envíos de correo ni notificaciones fuera de Debify.
+- La versión inicial no tiene borrado/retención configurables. El historial vive en
+  el SQLite persistente de Debify. Usar para coordinación interna, no para archivos
+  ni información de clientes.
+
 ### Recuperar contraseña de equipo (`/admin/`)
 Con `ADMIN_RESET_ORIGIN=https://admin.debify.es` y el proveedor Resend ya
 configurado, el acceso de equipo muestra «¿Has olvidado la contraseña?».
