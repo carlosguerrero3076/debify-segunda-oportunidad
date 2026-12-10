@@ -104,3 +104,12 @@ progress.verde::-moz-progress-bar { background:var(--marca-bosque); }
 .cifra:nth-child(3) { background:#edf3df; color:var(--marca-bosque); }
 .estado-presupuesto { background:#e5f6e8; color:var(--marca-bosque); }
 .pantalla { background:radial-gradient(ellipse at top left,#ddf3d8,transparent 62%),var(--paper); }
+.portal-pendientes{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:1rem;align-items:start}
+.portal-pendientes .tarjeta{min-width:0;border-radius:1rem;padding:clamp(1rem,2.5vw,1.5rem)}
+.portal-pendientes .pendiente-accion{border-top:4px solid #08753e}
+.portal-pendientes .pendiente-equipo{border-top:4px solid #9dbca8}
+.portal-pendientes .btn{margin:.3rem 0 .7rem;min-height:44px;display:inline-flex;align-items:center;gap:.5rem}
+.portal-pendientes details{margin:.65rem 0 0;overflow-wrap:anywhere}
+.portal-pendientes summary{min-height:44px;align-content:center}
+.portal-pendientes summary span{font-variant-numeric:tabular-nums;background:#e2efe7;color:#164b2d;border-radius:1rem;padding:.08rem .5rem;margin-left:.22rem}
+@media(max-width:760px){.portal-pendientes{grid-template-columns:minmax(0,1fr);gap:.7rem}.portal-pendientes .tarjeta{padding:.9rem}}

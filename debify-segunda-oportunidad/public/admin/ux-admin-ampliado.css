@@ -54,3 +54,10 @@
  #dem-filas td{display:block;border:0;padding:0;white-space:normal;text-align:left;overflow-wrap:anywhere}
  #dem-filas td::before{display:block;content:attr(data-label);font-size:.78rem;font-weight:700;color:#52647b;margin-bottom:.22rem}
 }
+/* Revisión documental: resumen, filtros y una acción clara por expediente. */
+#view-documental .exp-filtros{grid-template-columns:minmax(0,1fr) minmax(13rem,.8fr) auto;align-items:end}
+#view-documental .exp-filtros button{min-height:42px;white-space:nowrap}
+#view-documental .tabla td>div{min-width:0}
+#view-documental .tabla td small{grid-column:auto;margin:.25rem 0 0}
+#view-documental .tabla .badge{white-space:normal;width:fit-content}
+@media(max-width:790px){#view-documental .exp-filtros{grid-template-columns:minmax(0,1fr)}#view-documental .exp-filtros button{justify-self:start}#view-documental .doc-resumen{grid-template-columns:repeat(3,minmax(0,1fr))}#view-documental .doc-resumen .exp-tarjeta:nth-child(n){grid-column:auto;min-height:0;padding:.55rem}#view-documental .doc-resumen .exp-tarjeta span{font-size:.71rem}#view-documental .tabla td{grid-template-columns:5rem minmax(0,1fr)}#view-documental .tabla .btn-secondary{min-height:44px}}

@@ -338,7 +338,10 @@ async function handleAdminApi(req, res, url) {
   if (req.method === 'GET' && sub.length === 1 && sub[0] === 'expedientes') {
     const expedientes = db.listarExpedientes().map((exp) => {
       const progreso = db.calcularProgreso(exp.id);
-      return { ...exp, porcentaje: progreso.porcentajeTotal };
+      return { ...exp, porcentaje: progreso.porcentajeTotal, avanceDocumental: {
+        total: progreso.totalObligatorios, aportados: progreso.completadosObligatorios,
+        validados: progreso.validadosObligatorios,
+      } };
     });
     return sendJson(res, 200, { expedientes });
   }
