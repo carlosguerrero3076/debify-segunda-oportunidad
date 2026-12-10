@@ -6,6 +6,7 @@
 <title>Debify · Panel interno</title>
 <link rel="stylesheet" href="/admin/admin.css?v=recuperacion-1" />
   <link rel="stylesheet" href="/admin/expedientes.css?v=1" />
+  <link rel="stylesheet" href="/admin/propuestas-documental.css?v=1" />
 </head>
 <body>
   <div id="gate" class="gate hidden">
@@ -97,14 +98,10 @@
 
       <main>
         <section id="view-propuestas" class="view hidden">
-          <div class="view-header"><h2>Propuestas de honorarios</h2></div>
-          <p class="muted">Prepara, envía y consulta propuestas por expediente. La opción actual registra la aceptación online; no emite un PDF firmado.</p>
-          <div class="bloque-card form-comentario">
-            <label for="buscar-expediente-propuesta">Buscar por nombre, código o correo</label>
-            <input id="buscar-expediente-propuesta" type="search" autocomplete="off" />
-            <label for="elegir-expediente-propuesta">Expediente</label>
-            <select id="elegir-expediente-propuesta"><option value="">Selecciona un expediente</option></select>
-            <p id="estado-propuestas" class="muted" role="status"></p>
+          <header class="exp-hero panel-hero"><div><p class="exp-kicker">Debify · Honorarios</p><h2>Propuestas de honorarios</h2><p>Prepara un presupuesto por expediente y consulta si el cliente lo ha aceptado online.</p></div><button id="btn-nueva-propuesta" class="btn-primary" type="button">+ Nueva propuesta</button></header>
+          <div class="exp-lista panel-lista"><div class="panel-subtitulo"><h3>Seleccionar expediente</h3><p>Busca el expediente para preparar una propuesta o consultar su historial.</p></div>
+            <div class="exp-filtros"><label>Buscar por nombre, código o correo<input id="buscar-expediente-propuesta" type="search" autocomplete="off" /></label><label>Expediente<select id="elegir-expediente-propuesta"><option value="">Selecciona un expediente</option></select></label></div>
+            <p id="estado-propuestas" class="exp-recuento" role="status"></p>
           </div>
           <div id="contenido-propuestas"></div>
         </section>
@@ -142,23 +139,18 @@
 
         <!-- VISTA: DOCUMENTAL (seguimiento de la recopilación de documentos) -->
         <section id="view-documental" class="view hidden">
-          <div class="view-header">
-            <h2>Documental</h2>
+          <header class="exp-hero panel-hero"><div><p class="exp-kicker">Debify · Seguimiento de casos</p><h2>Documental</h2><p>Revisa qué documentación ha aportado cada cliente y abre su ficha para gestionarla.</p></div></header>
+          <div class="exp-resumen" aria-label="Resumen documental">
+            <div class="exp-tarjeta exp-blue"><span>Total de expedientes</span><strong id="doc-total">0</strong></div>
+            <div class="exp-tarjeta exp-amber"><span>Pendientes de aportar</span><strong id="doc-pendientes">0</strong></div>
+            <div class="exp-tarjeta exp-green"><span>Documentación aportada al 100%</span><strong id="doc-completos">0</strong></div>
           </div>
-          <p class="muted">Seguimiento de la documentación aportada por cada cliente. Los expedientes nuevos se crean desde la pestaña "Expedientes".</p>
-          <table class="tabla">
-            <thead>
-              <tr>
-                <th>Cliente</th>
-                <th>Progreso</th>
-                <th>Estado</th>
-                <th>Fase</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody id="tabla-documental"></tbody>
-          </table>
-          <p id="documental-vacio" class="muted hidden">Todavía no hay expedientes. Crea el primero desde la pestaña "Expedientes".</p>
+          <div class="exp-lista panel-lista">
+            <div class="exp-filtros"><label>Buscar por nombre, código o correo<input type="search" id="buscar-documental" /></label><label>Documentación aportada<select id="filtro-documental"><option value="">Todos los expedientes</option><option value="pendientes">Pendiente de aportar</option><option value="completos">Aportada al 100%</option></select></label></div>
+            <p id="recuento-documental" class="exp-recuento" role="status"></p>
+            <table class="tabla"><thead><tr><th>Cliente</th><th>Documentación aportada</th><th>Estado del expediente</th><th>Fase</th><th><span class="panel-visually-hidden">Acción</span></th></tr></thead><tbody id="tabla-documental"></tbody></table>
+            <p id="documental-vacio" class="exp-recuento hidden"></p>
+          </div>
         </section>
 
         <!-- VISTA: IMPAGADOS (recobro de honorarios) -->
@@ -224,6 +216,6 @@
     <div class="modal" id="modal"></div>
   </div>
 
-  <script src="/admin/admin.js?v=expedientes-propuestas-equipo-1"></script>
+  <script src="/admin/admin.js?v=expedientes-propuestas-equipo-2"></script>
 </body>
 </html>
