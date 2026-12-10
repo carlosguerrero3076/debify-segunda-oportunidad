@@ -44,3 +44,13 @@
 @media(max-width:600px){.ficha-hero{grid-template-columns:minmax(0,1fr);gap:.7rem;margin-bottom:1rem}.ficha-atajos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.ficha-atajos button{width:100%;padding:.42rem;font-size:.82rem;line-height:1.2}.ficha-estado>strong{font-size:1.08rem}.ficha-editar-fase summary{min-height:38px;padding:.55rem 0 .25rem}}
 .impago-guia{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:1rem;margin:0 0 1rem}.impago-guia>section,.impago-guia>details{border:1px solid #dbe5f2;background:white;border-radius:.8rem;padding:.9rem;color:#344d69}.impago-guia h3{margin:0 0 .35rem;color:#173b69}.impago-guia p,.impago-guia ol{margin:.35rem 0 0;line-height:1.45}.impago-guia li+li{margin-top:.45rem}.impago-guia summary{cursor:pointer;color:#173b69;font-weight:700}.impago-guia summary:focus-visible{outline:2px solid #4478b7;outline-offset:4px}@media(max-width:620px){.impago-guia{grid-template-columns:1fr;gap:.55rem}.impago-guia>section,.impago-guia>details{padding:.75rem}}
 .ficha-hero .exp-kicker{color:#426489}.view-header.panel-hero>div:first-child{display:block}.impago-guia{align-items:start}
+#dem-filas td small{display:block;margin-top:.22rem;color:#52647b}
+#dem-filas td:last-child{min-width:10rem}#dem-filas td:last-child button{margin:.15rem .2rem .15rem 0}
+@media(max-width:690px){
+ #view-preparar-demandas .exp-resumen{grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:1rem}
+ #view-preparar-demandas table,#view-preparar-demandas tbody{display:block;width:100%}
+ #view-preparar-demandas thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ #dem-filas tr{display:grid;gap:.45rem;border-top:1px solid #e0e8ef;padding:1rem}
+ #dem-filas td{display:block;border:0;padding:0;white-space:normal;text-align:left;overflow-wrap:anywhere}
+ #dem-filas td::before{display:block;content:attr(data-label);font-size:.78rem;font-weight:700;color:#52647b;margin-bottom:.22rem}
+}

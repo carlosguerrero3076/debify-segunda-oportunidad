@@ -184,6 +184,7 @@ function permisoRuta(method, sub) {
   if (a === 'empleados') return 'empleados';
   if (a === 'sync') return 'sync';
   if (a === 'config') return method === 'GET' ? 'expedientes.ver' : 'config';
+  if (a === 'preparar-demandas') return 'expedientes.fase';
   if (a === 'fases') return 'expedientes.ver';
   if (a === 'recordatorios') return 'recordatorios';
   if (a === 'impagos') return method === 'GET' && sub.length === 1 ? 'impagos.ver' : 'impagos.gestionar';
@@ -316,6 +317,21 @@ async function handleAdminApi(req, res, url) {
     const opciones = typeof horasAviso === 'number' && !Number.isNaN(horasAviso) ? { horasAviso } : undefined;
     const enviados = await ejecutarRecordatorios(opciones);
     return sendJson(res, 200, { enviados });
+  }
+
+  // Cola interna de preparación. Solo lee el estado de Debify.
+  if (req.method === 'GET' && sub.length === 1 && sub[0] === 'preparar-demandas') {
+    const filas = [];
+    for (const exp of db.listarExpedientes()) {
+      if (!['documental', 'redaccion_demanda'].includes(exp.fase)) continue;
+      const p = db.calcularProgreso(exp.id);
+      const listo = p.totalObligatorios > 0 && p.validadosObligatorios === p.totalObligatorios;
+      if (exp.fase === 'documental' && !listo) continue;
+      filas.push({ id:exp.id, nombre:exp.nombre, codigo:exp.codigo, abogado:exp.abogado,
+        estado:exp.fase === 'documental' ? 'lista' : 'redaccion',
+        validado:p.validadosObligatorios, total:p.totalObligatorios });
+    }
+    return sendJson(res,200,{ filas });
   }
 
   // GET /api/admin/expedientes

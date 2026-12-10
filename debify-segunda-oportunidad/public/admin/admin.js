@@ -365,6 +365,7 @@ function cargarVista(nombre) {
 
   if (nombre === 'expedientes') cargarExpedientes();
   if (nombre === 'documental') cargarDocumental();
+  if (nombre === 'preparar-demandas' && puede('expedientes.fase')) cargarPrepararDemandas();
   if (nombre === 'propuestas' && puede('propuestas')) cargarVistaPropuestas();
   if (nombre === 'impagados') cargarImpagados();
   if (nombre === 'config') cargarConfig();
@@ -450,6 +451,31 @@ async function cargarExpedientes() {
 // ---------------------------------------------------------------------
 // DOCUMENTAL (seguimiento de la recopilación de documentos por expediente)
 // ---------------------------------------------------------------------
+
+async function cargarPrepararDemandas() {
+  const buscar = document.getElementById('dem-buscar');
+  const filtro = document.getElementById('dem-filtro');
+  const cuerpo = document.getElementById('dem-filas');
+  const estado = document.getElementById('dem-estado');
+  cuerpo.replaceChildren(); buscar.oninput = filtro.onchange = null;
+  estado.textContent = 'Cargando expedientes…';
+  document.getElementById('dem-listos').textContent = '–';
+  document.getElementById('dem-redaccion').textContent = '–';
+  try {
+    const { filas } = await api('/preparar-demandas');
+    document.getElementById('dem-listos').textContent = filas.filter(f=>f.estado==='lista').length;
+    document.getElementById('dem-redaccion').textContent = filas.filter(f=>f.estado==='redaccion').length;
+    const pintar = () => {
+      const q = buscar.value.trim().toLocaleLowerCase('es');
+      const visibles = filas.filter(f=>(!filtro.value || filtro.value===f.estado) && [f.nombre,f.codigo,f.abogado].some(x=>String(x||'').toLocaleLowerCase('es').includes(q)));
+      estado.textContent = visibles.length ? `${visibles.length} de ${filas.length} expedientes` : filas.length ? 'No hay expedientes con esos filtros.' : 'No hay expedientes listos para revisar ni en redacción.';
+      cuerpo.innerHTML = visibles.map(f=>`<tr><td data-label="Expediente"><strong>${escapeHtml(f.nombre)}</strong>${f.codigo?`<small>${escapeHtml(f.codigo)}</small>`:''}</td><td data-label="Abogado">${escapeHtml(f.abogado || 'Sin asignar')}</td><td data-label="Validada">${Number(f.validado)} de ${Number(f.total)} requisitos</td><td data-label="Estado"><span class="badge ${f.estado==='lista'?'badge-completo':'badge-redaccion'}">${f.estado==='lista'?'Listo para revisar':'En redacción'}</span></td><td data-label="Acciones"><button class="btn-secondary" type="button" data-dem-id="${Number(f.id)}" data-dem-origen="preparar-demandas-documental">Ver checklist</button> <button class="btn-secondary" type="button" data-dem-id="${Number(f.id)}" data-dem-origen="preparar-demandas">Abrir ficha</button></td></tr>`).join('');
+    };
+    buscar.oninput = filtro.onchange = pintar;
+    cuerpo.onclick = e => {const b=e.target.closest('button[data-dem-id]');if(b)abrirDetalle(Number(b.dataset.demId),b.dataset.demOrigen);};
+    pintar();
+  } catch (err) { estado.textContent = 'No se ha podido cargar la cola. Vuelve a abrir Preparar demandas para reintentar.'; }
+}
 
 async function cargarDocumental() {
   const [{ expedientes }, fases] = await Promise.all([api('/expedientes'), obtenerFases()]);
@@ -620,15 +646,15 @@ async function cargarImpagados() {
 
 let vistaOrigenDetalle = 'expedientes';
 
-document.getElementById('btn-volver').addEventListener('click', () => cargarVista(vistaOrigenDetalle));
+document.getElementById('btn-volver').addEventListener('click', () => cargarVista(vistaOrigenDetalle === 'preparar-demandas-documental' ? 'preparar-demandas' : vistaOrigenDetalle));
 
 async function abrirDetalle(id, origen) {
   vistaOrigenDetalle = origen || 'expedientes';
   document.querySelectorAll('.view').forEach((v) => v.classList.add('hidden'));
   document.getElementById('view-detalle').classList.remove('hidden');
-  marcarNavegacion(vistaOrigenDetalle);
+  marcarNavegacion(vistaOrigenDetalle === 'preparar-demandas-documental' ? 'preparar-demandas' : vistaOrigenDetalle);
 
-  document.getElementById('btn-volver').textContent = origen === 'documental' ? '← Volver a Documental' : '← Volver a Expedientes';
+  document.getElementById('btn-volver').textContent = origen?.startsWith('preparar-demandas') ? '← Volver a Preparar demandas' : origen === 'documental' ? '← Volver a Documental' : '← Volver a Expedientes';
   await renderDetalle(id);
   document.getElementById('ficha-titulo')?.focus({preventScroll:true});
 }
@@ -652,7 +678,7 @@ function renderFichaCliente(id, expediente) {
 }
 
 async function renderDetalle(id) {
-  const esDocumental = vistaOrigenDetalle === 'documental';
+  const esDocumental = ['documental','preparar-demandas-documental'].includes(vistaOrigenDetalle);
   const peticiones = [api(`/expedientes/${id}`), obtenerFases()];
   if (!esDocumental) {
     peticiones.push(api(`/expedientes/${id}/comentarios`), api(`/expedientes/${id}/propuestas`), puede('impagos.ver') ? api(`/expedientes/${id}/impagos`) : Promise.resolve({impagos:[]}));
@@ -1566,4 +1592,4 @@ if (ES_ENLACE_RESTABLECER) {
   if (valido) document.getElementById('restablecer-nueva').focus();
 } else {
   intentarEntrar();
-                                                                 }
+          }

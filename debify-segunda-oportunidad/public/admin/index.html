@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="/admin/admin.css?v=recuperacion-1" />
   <link rel="stylesheet" href="/admin/expedientes.css?v=1" />
   <link rel="stylesheet" href="/admin/propuestas-documental.css?v=2" />
-  <link rel="stylesheet" href="/admin/ux-admin-ampliado.css?v=ficha-1" />
+  <link rel="stylesheet" href="/admin/ux-admin-ampliado.css?v=preparar-demandas-1" />
 </head>
 <body>
   <div id="gate" class="gate hidden">
@@ -73,6 +73,7 @@
             <div class="sidebar-titulo">Casos</div>
             <button class="nav-btn active" aria-current="page" data-view="expedientes">📋 Expedientes</button>
             <button class="nav-btn" data-view="documental">📄 Documental</button>
+            <button class="nav-btn hidden" data-view="preparar-demandas" data-permiso="expedientes.fase">Preparar demandas</button>
             <button class="nav-btn" data-view="propuestas" data-permiso="propuestas">Propuestas de honorarios</button>
           </div>
           <div class="sidebar-seccion">
@@ -132,6 +133,17 @@
           </table>
             <p id="expedientes-vacio" class="muted hidden">No se encontraron expedientes.</p>
           </div>
+        </section>
+
+        <section id="view-preparar-demandas" class="view hidden">
+          <header class="exp-hero panel-hero"><div><p class="exp-kicker">Debify · Abogados</p><h2>Preparar demandas</h2><p>Revisa los expedientes de Debify listos para empezar y los que ya están en redacción.</p></div></header>
+          <div class="exp-resumen" aria-label="Resumen de preparación"><div class="exp-tarjeta exp-green"><span>Listos para revisar</span><strong id="dem-listos">0</strong></div><div class="exp-tarjeta exp-blue"><span>En redacción</span><strong id="dem-redaccion">0</strong></div></div>
+          <div class="exp-lista panel-lista">
+            <div class="exp-filtros"><label>Buscar por nombre, código o abogado<input id="dem-buscar" type="search" autocomplete="off" /></label><label>Estado<select id="dem-filtro"><option value="">Todos</option><option value="lista">Listos para revisar</option><option value="redaccion">En redacción</option></select></label></div>
+            <p id="dem-estado" role="status" class="exp-recuento"></p>
+            <table class="tabla"><thead><tr><th>Expediente</th><th>Abogado</th><th>Documentación validada</th><th>Estado</th><th>Acciones</th></tr></thead><tbody id="dem-filas"></tbody></table>
+          </div>
+          <p class="muted">Cambiar la fase desde la ficha actualiza el área privada. Esta cola no genera ni presenta demandas, ni envía correos.</p>
         </section>
 
         <!-- VISTA: DOCUMENTAL (seguimiento de la recopilación de documentos) -->
@@ -213,6 +225,6 @@
     <div class="modal" id="modal"></div>
   </div>
 
-  <script src="/admin/admin.js?v=ficha-1"></script>
+  <script src="/admin/admin.js?v=preparar-demandas-1"></script>
 </body>
 </html>
