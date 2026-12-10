@@ -40,9 +40,9 @@ function registrarLog(to, subject, body, extra) {
 
 // "sensible: true" -> el cuerpo no se copia en data/emails.log (p. ej. los
 // enlaces de acceso de un solo uso al portal del cliente).
-async function enviarEmail({ to, subject, body, sensible = false }) {
+async function enviarEmail({ to, subject, body, sensible = false, privado = false }) {
   // (En modo simulado, sin RESEND_API_KEY, sí se registra para poder probar.)
-  const bodyLog = sensible && RESEND_API_KEY ? '[contenido omitido en el registro: incluye un enlace de acceso]' : body;
+  const bodyLog = (privado || (sensible && RESEND_API_KEY)) ? '[contenido omitido en el registro: incluye un enlace de acceso]' : body;
   if (!RESEND_API_KEY) {
     registrarLog(to, subject, bodyLog, '(SIMULADO: falta RESEND_API_KEY)');
     console.log(`\n📧  [EMAIL SIMULADO, sin RESEND_API_KEY] → ${to}\n    Asunto: ${subject}\n`);
@@ -52,6 +52,7 @@ async function enviarEmail({ to, subject, body, sensible = false }) {
   try {
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
+      ...(privado ? { signal: AbortSignal.timeout(10000) } : {}),
       headers: {
         Authorization: `Bearer ${RESEND_API_KEY}`,
         'Content-Type': 'application/json',
@@ -67,7 +68,7 @@ async function enviarEmail({ to, subject, body, sensible = false }) {
     const data = await res.json().catch(() => ({}));
 
     if (!res.ok) {
-      const detalle = `(ERROR Resend ${res.status}: ${JSON.stringify(data)})`;
+      const detalle = privado ? `(ERROR Resend ${res.status})` : `(ERROR Resend ${res.status}: ${JSON.stringify(data)})`;
       registrarLog(to, subject, bodyLog, detalle);
       console.error(`\n📧  [EMAIL FALLIDO] → ${to}\n    ${detalle}\n`);
       return { simulado: false, error: data };
@@ -77,8 +78,9 @@ async function enviarEmail({ to, subject, body, sensible = false }) {
     console.log(`\n📧  [EMAIL ENVIADO] → ${to}  (id: ${data.id})\n`);
     return { simulado: false, id: data.id };
   } catch (err) {
-    registrarLog(to, subject, bodyLog, `(ERROR de red: ${err.message})`);
-    console.error(`\n📧  [EMAIL FALLIDO] → ${to}\n    Error de red: ${err.message}\n`);
+    const motivo = privado ? 'no se pudo contactar con el proveedor' : err.message;
+    registrarLog(to, subject, bodyLog, `(ERROR de red: ${motivo})`);
+    console.error(`\n📧  [EMAIL FALLIDO] → ${to}\n    Error de red: ${motivo}\n`);
     return { simulado: false, error: err.message };
   }
 }
