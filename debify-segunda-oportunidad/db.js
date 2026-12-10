@@ -209,6 +209,11 @@ CREATE TABLE IF NOT EXISTS sesiones_empleado (
   ip TEXT,
   ua TEXT
 );
+CREATE TABLE IF NOT EXISTS restablecimientos_empleado (
+  empleado_id INTEGER PRIMARY KEY REFERENCES empleados(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL UNIQUE,
+  expires_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS accesos_cliente (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   token_hash TEXT NOT NULL UNIQUE,
@@ -759,17 +764,57 @@ function actualizarEmpleado(id, { nombre, rol, activo }, actor) {
     activo != null ? (activo ? 1 : 0) : e.activo,
     id
   );
-  if (activo === false || activo === 0) cerrarSesionesEmpleado(id);
+  if (activo === false || activo === 0) {
+    cerrarSesionesEmpleado(id);
+    db.prepare('DELETE FROM restablecimientos_empleado WHERE empleado_id = ?').run(id);
+  }
   registrarAuditoria(0, actor, 'empleado_actualizado', `${e.email}: ${JSON.stringify({ nombre, rol, activo })}`);
   return getEmpleadoPorId(id);
 }
 function cambiarPasswordEmpleado(id, pass_hash, { debe_cambiar = 0 } = {}, actor) {
+  db.prepare('DELETE FROM restablecimientos_empleado WHERE empleado_id = ?').run(id);
   db.prepare('UPDATE empleados SET pass_hash = ?, debe_cambiar = ? WHERE id = ?').run(pass_hash, debe_cambiar ? 1 : 0, id);
   const e = getEmpleadoPorId(id);
   registrarAuditoria(0, actor || (e && e.email) || 'sistema', debe_cambiar ? 'password_restablecida' : 'password_cambiada', e && e.email);
 }
 function contarAdminsActivos() {
   return Number(db.prepare("SELECT COUNT(*) AS n FROM empleados WHERE rol = 'admin' AND activo = 1").get().n);
+}
+
+// Un enlace vigente por cuenta. Repetir la petición no invalida un enlace
+// entregado ni vuelve a enviar correo hasta que caduque.
+function crearRestablecimientoEmpleado(id, tokenHash, minutos) {
+  const ahora = new Date();
+  return db.prepare(`
+    INSERT INTO restablecimientos_empleado (empleado_id, token_hash, expires_at) VALUES (?, ?, ?)
+    ON CONFLICT(empleado_id) DO UPDATE SET token_hash = excluded.token_hash, expires_at = excluded.expires_at
+    WHERE restablecimientos_empleado.expires_at <= ?
+  `).run(id, tokenHash, new Date(ahora.getTime() + minutos * 60000).toISOString(), ahora.toISOString()).changes === 1;
+}
+function descartarRestablecimientoEmpleado(tokenHash) {
+  db.prepare('DELETE FROM restablecimientos_empleado WHERE token_hash = ?').run(tokenHash);
+}
+function empleadoParaRestablecimiento(tokenHash) {
+  return db.prepare(`
+    SELECT e.id, e.email FROM restablecimientos_empleado r
+    JOIN empleados e ON e.id = r.empleado_id
+    WHERE r.token_hash = ? AND r.expires_at > ? AND e.activo = 1
+  `).get(tokenHash, nowIso());
+}
+function completarRestablecimientoEmpleado(tokenHash, passHash) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const e = empleadoParaRestablecimiento(tokenHash);
+    if (e) {
+      cambiarPasswordEmpleado(e.id, passHash, { debe_cambiar: 0 }, e.email);
+      cerrarSesionesEmpleado(e.id);
+    }
+    db.exec('COMMIT');
+    return !!e;
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
 }
 
 // ---------- Sesiones de empleado ----------
@@ -853,6 +898,7 @@ function expedientesDeSesionCliente(s) {
 function limpiarCaducados() {
   const ahora = nowIso();
   db.prepare('DELETE FROM sesiones_empleado WHERE expires_at < ?').run(ahora);
+  db.prepare('DELETE FROM restablecimientos_empleado WHERE expires_at <= ?').run(ahora);
   db.prepare('DELETE FROM sesiones_cliente WHERE expires_at < ?').run(ahora);
   db.prepare('DELETE FROM accesos_cliente WHERE expires_at < ?').run(new Date(Date.now() - 7 * 86400000).toISOString());
 }
@@ -1028,6 +1074,10 @@ module.exports = {
   crearEmpleado,
   actualizarEmpleado,
   cambiarPasswordEmpleado,
+  crearRestablecimientoEmpleado,
+  descartarRestablecimientoEmpleado,
+  empleadoParaRestablecimiento,
+  completarRestablecimientoEmpleado,
   contarAdminsActivos,
   crearSesionEmpleado,
   getSesionEmpleado,
