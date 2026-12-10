@@ -43,6 +43,12 @@ test('un alta manual envía un solo correo con una invitación privada limitada 
   const enlace=m.text.match(/https?:\/\/\S+\/portal\/#invitacion=([A-Za-z0-9_-]{43})/);
   assert.ok(enlace);
   assert.match(m.text,/\/cliente\/\?token=/);
+  assert.match(m.html,/tel:\+34932209453/);
+  assert.match(m.html,/1\. Entra en tu área privada/);
+  assert.match(m.html,/2\. Completa tu Documental/);
+  assert.match(m.html,/48 horas/);
+  for (const a of m.attachments) { assert.ok(m.html.includes('cid:'+a.content_id)); assert.equal(Buffer.from(a.content,'base64').subarray(1,4).toString(),'PNG'); }
+  assert.equal(m.attachments.length,2);
   const token = enlace[1];
   assert.ok(!JSON.stringify(creado).includes(token));
   assert.ok(!fs.readFileSync(path.join(dir,'data/emails.log'),'utf8').includes(token));
