@@ -79,10 +79,21 @@ function ayudaRequisito(item) {
   const etiqueta=String(item.etiqueta||'').toLocaleLowerCase('es').trim();
   const info=instruccionesDocumental.find(([patron])=>patron.test(etiqueta));
   const habitual=ayudaExistente(item, etiqueta);
-  if (info) return `<p><b>Qué ${item.tipo==='campo'?'indicar':'aportar'}:</b> ${escapeHtml(info[1])}</p><p><b>Por qué lo pedimos:</b> ${escapeHtml(info[2])}</p>${info[3] ? `<p><b>Dónde consultarlo:</b> ${escapeHtml(info[3])}</p>` : ''}${etiqueta.startsWith('movimientos bancarios') || etiqueta.startsWith('certificado de saldo') ? '' : habitual}`;
-  const motivo=etiqueta==='situación laboral' ? 'Para entender tu situación de trabajo y qué justificantes corresponden.' : etiqueta==='informe de vida laboral' ? 'Para comprobar los periodos de alta laboral que constan en la Seguridad Social.' : etiqueta.startsWith('ingresos mensuales') || etiqueta==='documento que justifique ingresos' ? 'Para valorar los ingresos con los que cuentas y compararlos con tus gastos.' : 'Para que el equipo pueda revisar este apartado del expediente.';
-  const instrucciones=habitual || (item.tipo==='campo' ? '<p><b>Qué indicar:</b> Responde a la pregunta de este campo. Si no entiendes qué dato se pide, consulta con Debify antes de escribir datos adicionales.</p>' : '<p><b>Qué aportar:</b> Sube una copia legible del documento que indica este requisito. Si no sabes cuál corresponde, consulta con Debify antes de subirlo.</p>');
-  return `${instrucciones}<p><b>Por qué lo pedimos:</b> ${escapeHtml(motivo)}</p>`;
+  const especiales=[
+    [/^situación laboral$/, 'Escribe si trabajas por cuenta ajena, eres autónomo/a, estás en desempleo o jubilado/a. Si es otra situación, descríbela.'],
+    [/^informe de vida laboral$/, 'Descarga tu informe en Importass («Consultar vida laboral») y sube el PDF.'],
+    [/^ingresos mensuales/, 'Escribe cuánto ingresas al mes en euros. Si no tienes ingresos, indícalo.'],
+    [/^documento que justifique ingresos$/, 'Sube justificantes de tus ingresos. Puedes obtenerlos de tu empresa, gestoría o del organismo que paga tu prestación o pensión.'],
+  ];
+  const especial=especiales.find(([p])=>p.test(etiqueta));
+  if(info) return {principal:escapeHtml([info[1],info[3]].filter(Boolean).join(' ')),detalle:`<p><b>Por qué lo pedimos:</b> ${escapeHtml(info[2])}</p>${etiqueta.startsWith('movimientos bancarios') || etiqueta.startsWith('certificado de saldo') ? '' : habitual}`};
+  const fallback=item.tipo==='campo'?'Escribe la respuesta a esta pregunta. Si no sabes qué dato poner, consulta con Debify.':'Sube una copia legible del documento indicado. Si no sabes cuál corresponde, consulta con Debify.';
+  // En requisitos añadidos por el equipo, conservar la primera instrucción completa y los enlaces en el detalle.
+  const ayuda=String(item.ayuda||'').trim();
+  const intro=ayuda.split(/\r?\n/).map(t=>t.trim()).find(t=>t && !/^https:\/\//.test(t));
+  const primera=intro?.match(/^.{12,220}?[.!?](?=\s|$)/)?.[0] || (intro && intro.length<=220 ? intro : '');
+  if(especial) return {principal:escapeHtml(especial[1]),detalle:habitual};
+  return {principal:primera?textoAyuda(primera):escapeHtml(fallback),detalle:ayuda&&ayuda!==primera?habitual:''};
 }
 
 function ayudaExistente(item, etiqueta) {
@@ -182,12 +193,13 @@ function renderItem(item) {
   const ayuda = ayudaRequisito(item);
   return `<div class="item" id="item-${item.id}" data-resultado="${escapeHtml(JSON.stringify([estado,valor,r?.archivo_nombre,r?.updated_at,r?.motivo_rechazo]))}">
     <div class="item-cabecera"><div>${titulo}</div><span class="estado-pill ${estado}">${etiquetas[estado]}</span></div>
-    ${ayuda ? `<details class="item-mas-info"><summary aria-label="Más info: ${escapeHtml(item.etiqueta)}">Más info <span class="ayuda-etiqueta">· Qué y por qué</span></summary><div class="item-ayuda" id="ayuda-${item.id}">${ayuda}</div></details>` : ''}
+    <p class="item-instruccion" id="instruccion-${item.id}">${ayuda.principal}</p>
+    ${ayuda.detalle ? `<details class="item-mas-info"><summary aria-label="Más info: ${escapeHtml(item.etiqueta)}">Más info <span class="ayuda-etiqueta">· Detalles</span></summary><div class="item-ayuda" id="ayuda-${item.id}">${ayuda.detalle}</div></details>` : ''}
     ${estado==='rechazado' ? `<div class="motivo-rechazo"><strong>Qué debes corregir:</strong> ${escapeHtml(r.motivo_rechazo || 'Aporta de nuevo este requisito.')}</div>` : ''}
     <div class="item-cuerpo">
-      ${esCampo ? `<div class="fila-input"><input id="campo-${item.id}" type="text" ${ayuda ? `aria-describedby="ayuda-${item.id}"` : ''} data-item-id="${item.id}" data-valor-guardado="${escapeHtml(valor)}" class="input-campo" value="${escapeHtml(valor)}" placeholder="Escribe tu respuesta" />
+      ${esCampo ? `<div class="fila-input"><input id="campo-${item.id}" type="text" aria-describedby="instruccion-${item.id}" data-item-id="${item.id}" data-valor-guardado="${escapeHtml(valor)}" class="input-campo" value="${escapeHtml(valor)}" placeholder="Escribe tu respuesta" />
         <button class="doc-guardar" type="button">Guardar</button></div><small>También se guarda al salir del campo.</small>` :
-        `<input id="campo-${item.id}" type="file" data-item-id="${item.id}" class="input-archivo" aria-describedby="formato-${item.id}${ayuda ? ` ayuda-${item.id}` : ''}" accept=".pdf,.jpg,.jpeg,.png" />
+        `<input id="campo-${item.id}" type="file" data-item-id="${item.id}" class="input-archivo" aria-describedby="instruccion-${item.id} formato-${item.id}" accept=".pdf,.jpg,.jpeg,.png" />
         <label class="doc-elegir" for="campo-${item.id}" aria-hidden="true">${aportado ? 'Sustituir archivo' : 'Elegir archivo'}</label>
         <div class="doc-formato" id="formato-${item.id}">PDF, JPG o PNG · Máximo 20 MB ${aportado ? '· Elige otro archivo solo si quieres sustituirlo.' : ''}</div>
         ${aportado && r?.archivo_nombre ? `<div class="archivo-actual">Archivo recibido: ${escapeHtml(r.archivo_nombre)}</div>` : ''}`}
