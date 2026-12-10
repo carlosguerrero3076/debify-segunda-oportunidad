@@ -152,6 +152,16 @@ uploads/                       Documentos subidos por los clientes
   provisional que se muestra una sola vez; el empleado debe cambiarla al entrar.
 - Todo queda en la tabla `auditoria` con el email de quien lo hizo.
 
+### Recuperar contraseña de equipo (`/admin/`)
+Con `ADMIN_RESET_ORIGIN=https://admin.debify.es` y el proveedor Resend ya
+configurado, el acceso de equipo muestra «¿Has olvidado la contraseña?».
+El enlace solo llega al correo registrado de una cuenta activa y caduca
+tras 30 minutos. La aplicación nunca registra su contenido, ni siquiera en
+modo simulado. El token se guarda solo como hash y la URL lo lleva en un
+fragmento que no se envía al servidor al abrir la página. Cambiar la contraseña
+consume el enlace y cierra todas las sesiones de esa cuenta. No modifica el
+portal de clientes. Para desactivar la función, elimina `ADMIN_RESET_ORIGIN`.
+
 ### Portal del cliente (`/portal/`)
 - El cliente escribe su email y recibe un enlace de un solo uso (30 min).
   Solo ve los expedientes de ese email: fase, % aportado y % validado,
