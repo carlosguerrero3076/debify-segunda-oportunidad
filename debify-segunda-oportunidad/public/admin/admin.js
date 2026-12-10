@@ -74,7 +74,15 @@ function mostrarApp() {
   const cfg = document.querySelector('.nav-btn[data-view="config"]');
   if (cfg) cfg.classList.toggle('hidden', !puede('config'));
   document.getElementById('btn-nuevo-expediente')?.classList.toggle('hidden', !puede('expedientes.crear'));
-  cargarVista('expedientes');
+  document.querySelectorAll('.nav-btn[data-view]').forEach(b => b.classList.toggle('hidden', !puedeVista(b.dataset.view)));
+  document.querySelectorAll('[data-area-ir]').forEach(b=>b.classList.toggle('hidden',!puedeVista(b.dataset.areaIr)));
+  document.querySelectorAll('.sidebar-seccion').forEach(g => {
+    if (g.classList.contains('sidebar-seccion-final')) return;
+    const paginas = [...g.querySelectorAll('.nav-btn[data-view]')];
+    g.classList.toggle('hidden', paginas.length ? paginas.every(b => b.classList.contains('hidden')) : ['abogados','documental'].includes(YO.rol));
+  });
+  document.getElementById('btn-nuevo-documental').classList.toggle('hidden', !puede('expedientes.crear'));
+  cargarVista(new URLSearchParams(location.search).get('vista') || vistaInicial());
 }
 
 async function intentarEntrar() {
@@ -349,14 +357,26 @@ document.querySelectorAll('.nav-btn').forEach((btn) => {
   btn.addEventListener('click', () => cargarVista(btn.dataset.view));
 });
 
+const rolOperativo = () => ['abogados','documental'].includes(YO?.rol);
+function vistaInicial() { return YO?.rol === 'abogados' ? 'abogados' : YO?.rol === 'documental' ? 'documental' : 'expedientes'; }
+function puedeVista(v) {
+  if (YO?.rol==='abogados' && !['abogados','preparar-demandas','documental'].includes(v)) return false;
+  if (YO?.rol==='documental' && v!=='documental') return false;
+  const permisos={ administracion:'empleados', ventas:'propuestas', expedientes:'expedientes.ver', documental:'expedientes.ver', abogados:'expedientes.fase', 'preparar-demandas':'expedientes.fase', propuestas:'propuestas', impagados:'impagos.ver', config:'config', empleados:'empleados' };
+  return Object.hasOwn(permisos,v) && puede(permisos[v]);
+}
+document.querySelectorAll('[data-area-ir]').forEach(b=>b.addEventListener('click',()=>cargarVista(b.dataset.areaIr)));
+document.getElementById('abg-ir-redactar').addEventListener('click',()=>cargarVista('preparar-demandas'));
 function marcarNavegacion(nombre) {
   document.querySelectorAll('.nav-btn[data-view]').forEach(b => {
     const activo = b.dataset.view === nombre;
-    b.classList.toggle('active', activo);
+    b.classList.toggle('active', activo || (({abogados:'preparar-demandas',administracion:'impagados',ventas:'propuestas'})[b.dataset.view] === nombre));
     if (activo) b.setAttribute('aria-current','page'); else b.removeAttribute('aria-current');
   });
 }
 function cargarVista(nombre) {
+  if (!puedeVista(nombre)) nombre=vistaInicial();
+  if (!puedeVista(nombre)) return;
   if (nombre !== 'propuestas') { ++cargaVistaPropuestas; document.getElementById('contenido-propuestas').replaceChildren(); }
   else document.getElementById('detalle-contenido').replaceChildren();
   document.querySelectorAll('.view').forEach((v) => v.classList.add('hidden'));
@@ -365,6 +385,7 @@ function cargarVista(nombre) {
 
   if (nombre === 'expedientes') cargarExpedientes();
   if (nombre === 'documental') cargarDocumental();
+  if (nombre === 'abogados') cargarAbogados();
   if (nombre === 'preparar-demandas' && puede('expedientes.fase')) cargarPrepararDemandas();
   if (nombre === 'propuestas' && puede('propuestas')) cargarVistaPropuestas();
   if (nombre === 'impagados') cargarImpagados();
@@ -454,6 +475,23 @@ async function cargarExpedientes() {
 // DOCUMENTAL (seguimiento de la recopilación de documentos por expediente)
 // ---------------------------------------------------------------------
 
+async function cargarAbogados() {
+  const campo=document.getElementById('abg-buscar'), cuerpo=document.getElementById('abg-filas'), estado=document.getElementById('abg-estado');
+  cuerpo.replaceChildren(); campo.oninput=null; estado.textContent='Cargando expedientes jurídicos…';
+  try {
+    const [{expedientes},fases]=await Promise.all([api('/abogados'),obtenerFases()]);
+    const normalizar=v=>String(v||'').toLocaleLowerCase('es').normalize('NFD').replace(/\p{Diacritic}/gu,'');
+    const pintar=()=>{
+      const filas=expedientes.filter(f=>[f.nombre,f.codigo,f.abogado].some(v=>normalizar(v).includes(normalizar(campo.value.trim()))));
+      estado.textContent=filas.length ? `${filas.length} de ${expedientes.length} expedientes` : 'No hay expedientes jurídicos con esa búsqueda.';
+      cuerpo.innerHTML=filas.map(f=>`<tr><td data-label="Expediente"><div><strong>${escapeHtml(f.nombre)}</strong>${f.codigo ? `<small>${escapeHtml(f.codigo)}</small>` : ''}</div></td><td data-label="Fase"><span class="exp-fase-chip exp-doc">${escapeHtml(etiquetaFase(f.fase,fases))}</span></td><td data-label="Abogado">${escapeHtml(f.abogado || 'Sin asignar')}</td><td><button type="button" class="btn-secondary" data-abg-id="${Number(f.id)}" aria-label="Abrir ficha jurídica de ${escapeHtml(f.nombre)}">Abrir ficha</button></td></tr>`).join('');
+    };
+    campo.oninput=pintar;
+    cuerpo.onclick=e=>{ const id=Number(e.target.closest('[data-abg-id]')?.dataset.abgId); if(id) abrirDetalle(id,'abogados'); };
+    pintar();
+  } catch { estado.textContent='No se pudo abrir Abogados. Vuelve a intentarlo.'; }
+}
+
 async function cargarPrepararDemandas() {
   const buscar = document.getElementById('dem-buscar');
   const filtro = document.getElementById('dem-filtro');
@@ -476,7 +514,7 @@ async function cargarPrepararDemandas() {
     buscar.oninput = filtro.onchange = pintar;
     cuerpo.onclick = e => {const b=e.target.closest('button[data-dem-id]');if(b)abrirDetalle(Number(b.dataset.demId),b.dataset.demOrigen);};
     pintar();
-  } catch (err) { estado.textContent = 'No se ha podido cargar la cola. Vuelve a abrir Preparar demandas para reintentar.'; }
+  } catch (err) { estado.textContent = 'No se ha podido cargar la cola. Vuelve a abrir Redactar demandas para reintentar.'; }
 }
 
 let cargaDocumental = 0;
@@ -500,7 +538,7 @@ async function cargarDocumental() {
   buscar.oninput = filtro.onchange = limpiar.onclick = null;
   for (const id of ['doc-revision', 'doc-pendientes', 'doc-completos']) document.getElementById(id).textContent = '…';
   try {
-    const [{ expedientes }, fases] = await Promise.all([api('/expedientes'), obtenerFases()]);
+    const [{ expedientes }, fases] = await Promise.all([api('/documental'), obtenerFases()]);
     if (turno !== cargaDocumental) return;
     const filas = expedientes.map(exp => {
       const {total, aportados, validados} = exp.avanceDocumental || {};
@@ -550,7 +588,7 @@ function linkificar(str) {
 }
 
 const TIPOS_PREVISTOS_UI = { lso_sin_masa: 'LSO sin masa', lso_con_masa: 'LSO con masa', concurso_empresa: 'Concurso de empresa' };
-document.getElementById('btn-nuevo-expediente').addEventListener('click', () => {
+function abrirAltaExpediente(origen) {
   abrirModal(`
     <h3>Nuevo expediente</h3>
     <p>Indica el nombre de la persona o la razón social de la empresa y un correo de contacto.</p>
@@ -593,7 +631,7 @@ document.getElementById('btn-nuevo-expediente').addEventListener('click', () => 
     try {
       const { link } = await api('/expedientes', { method: 'POST', body: JSON.stringify(body) });
       cerrarModal();
-      cargarExpedientes();
+      if (origen==='documental') cargarDocumental(); else cargarExpedientes();
       abrirModal(`
         <h3>Expediente creado</h3>
         <p>El sistema ha intentado enviar el correo de acceso al cliente. Eso no confirma la entrega.</p>
@@ -606,7 +644,9 @@ document.getElementById('btn-nuevo-expediente').addEventListener('click', () => 
       boton.disabled = false;
     }
   });
-});
+}
+document.getElementById('btn-nuevo-expediente').addEventListener('click', () => abrirAltaExpediente('expedientes'));
+document.getElementById('btn-nuevo-documental').addEventListener('click', () => abrirAltaExpediente('documental'));
 
 // ---------------------------------------------------------------------
 // IMPAGADOS (recobro de honorarios)
@@ -682,7 +722,7 @@ async function abrirDetalle(id, origen) {
   document.getElementById('view-detalle').classList.remove('hidden');
   marcarNavegacion(vistaOrigenDetalle === 'preparar-demandas-documental' ? 'preparar-demandas' : vistaOrigenDetalle);
 
-  document.getElementById('btn-volver').textContent = origen?.startsWith('preparar-demandas') ? '← Volver a Preparar demandas' : origen === 'documental' ? '← Volver a Documental' : '← Volver a Expedientes';
+  document.getElementById('btn-volver').textContent = origen?.startsWith('preparar-demandas') ? '← Volver a Redactar demandas' : origen === 'abogados' ? '← Volver a Abogados' : origen === 'documental' ? '← Volver a Documental' : '← Volver a Expedientes';
   await renderDetalle(id);
   document.getElementById('ficha-titulo')?.focus({preventScroll:true});
 }
@@ -713,7 +753,7 @@ async function renderDetalle(id) {
   const esDocumental = ['documental','preparar-demandas-documental'].includes(vistaOrigenDetalle);
   const peticiones = [api(`/expedientes/${id}`), obtenerFases()];
   if (!esDocumental) {
-    peticiones.push(api(`/expedientes/${id}/comentarios`), api(`/expedientes/${id}/propuestas`), puede('impagos.ver') ? api(`/expedientes/${id}/impagos`) : Promise.resolve({impagos:[]}));
+    peticiones.push(api(`/expedientes/${id}/comentarios`), rolOperativo() ? Promise.resolve(null) : api(`/expedientes/${id}/propuestas`), puede('impagos.ver') ? api(`/expedientes/${id}/impagos`) : Promise.resolve({impagos:[]}));
   }
   const [{ expediente, progreso, link }, fases, comentariosRes, propuestasRes, impagosRes] = await Promise.all(peticiones);
   const cont = document.getElementById('detalle-contenido');
@@ -723,7 +763,7 @@ async function renderDetalle(id) {
   const cabecera = `
     <header class="detalle-header ficha-hero">
       <div class="ficha-identidad">
-        <p class="exp-kicker">${esDocumental ? 'Documental · Seguimiento' : 'Expedientes · Ficha interna'}</p>
+        <p class="exp-kicker">${esDocumental ? 'Documental · Seguimiento' : (vistaOrigenDetalle==='abogados' || vistaOrigenDetalle==='preparar-demandas') ? 'Abogados · Ficha jurídica' : 'Expedientes · Ficha interna'}</p>
         <h2 id="ficha-titulo" tabindex="-1">${escapeHtml(expediente.nombre)}</h2>
         <p class="ficha-contacto">${escapeHtml(expediente.email)}${expediente.telefono ? ' · ' + escapeHtml(expediente.telefono) : ''}</p>
         <p class="ficha-meta">Abogado: <b>${escapeHtml(expediente.abogado || 'Sin asignar')}</b> <span>Alta: <b>${fmtFecha(expediente.created_at)}</b></span></p>
@@ -750,7 +790,7 @@ async function renderDetalle(id) {
     const vistas = [
       ['datos', 'Datos del cliente', renderFichaCliente(expediente)],
       ['comentarios', 'Comentarios internos', renderComentarios(comentariosRes.comentarios), comentariosRes.comentarios.length],
-      ['propuestas', puede('propuestas') ? 'Propuestas' : 'Historial de propuestas', puede('propuestas') ? renderPropuestas(propuestasRes.propuestas, expediente) : `<div class="bloque-card"><h3>Historial de propuestas</h3>${renderHistorialPropuestas(propuestasRes.propuestas)}</div>`],
+      ...(!propuestasRes ? [] : [['propuestas', puede('propuestas') ? 'Propuestas' : 'Historial de propuestas', puede('propuestas') ? renderPropuestas(propuestasRes.propuestas, expediente) : `<div class="bloque-card"><h3>Historial de propuestas</h3>${renderHistorialPropuestas(propuestasRes.propuestas)}</div>`]]),
     ];
     if (puede('impagos.ver')) vistas.push(['impagos', 'Impagados', renderImpagos(impagosRes.impagos)]);
     if (!vistas.some(([k]) => k === pestanaFicha)) pestanaFicha = 'datos';
