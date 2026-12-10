@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Debify · Propuesta de honorarios</title>
-<link rel="stylesheet" href="/propuesta/propuesta.css" />
+<link rel="stylesheet" href="/propuesta/propuesta.css?v=lectura-1" />
 </head>
 <body>
   <div id="error-token" class="pantalla hidden">
@@ -24,9 +24,18 @@
         <h1>Propuesta de honorarios</h1>
         <p class="muted" id="subtitulo"></p>
 
-        <div id="texto-propuesta" class="texto-propuesta"></div>
+        <div id="estado-propuesta" class="estado-propuesta"></div>
+        <section id="resumen-propuesta" class="resumen-propuesta hidden" aria-labelledby="tit-resumen">
+          <h2 id="tit-resumen">Importe y forma de pago</h2><p id="importe-propuesta"></p><p id="pago-propuesta"></p>
+          <p class="muted nota-resumen">Extracto de la propuesta. Consulta el texto completo para ver gastos y demás condiciones.</p>
+        </section>
+        <section class="lectura-propuesta" aria-labelledby="tit-condiciones">
+          <h2 id="tit-condiciones">Propuesta completa</h2>
+          <div id="texto-propuesta" class="texto-propuesta"></div>
+        </section>
 
-        <div id="zona-aceptacion" class="zona-aceptacion">
+        <section id="zona-aceptacion" class="zona-aceptacion" aria-labelledby="tit-aceptacion">
+          <h2 id="tit-aceptacion">Confirmar la aceptación</h2>
           <label class="fila-check">
             <input type="checkbox" id="check-leido" />
             He leído y entiendo la propuesta de honorarios anterior.
@@ -37,6 +46,7 @@
             <input type="text" id="input-nombre" placeholder="Escribe tu nombre y apellidos" />
           </label>
 
+          <p id="feedback-aceptacion" class="hidden" role="alert"></p>
           <button id="btn-aceptar" class="btn-primary" disabled>Aceptar propuesta</button>
 
           <p class="aviso-legal">
@@ -44,18 +54,19 @@
             con fecha, hora y el nombre que introduzcas, como confirmación de que has leído y
             aceptado esta propuesta.
           </p>
-        </div>
+        </section>
 
         <div id="zona-aceptada" class="zona-aceptada hidden">
           <div class="check-ok">✓</div>
-          <p><strong>Propuesta aceptada</strong></p>
+          <h2 id="tit-aceptada" tabindex="-1">Propuesta aceptada</h2>
           <p class="muted" id="detalle-aceptacion"></p>
-          <button id="btn-descargar" class="btn-secondary no-print">Descargar / Imprimir</button>
+          <button id="btn-descargar" class="btn-secondary no-print">Imprimir o guardar como PDF</button>
         </div>
       </div>
     </main>
   </div>
 
-  <script src="/propuesta/propuesta.js"></script>
+  <script src="/propuesta/resumen.js?v=lectura-1"></script>
+  <script src="/propuesta/propuesta.js?v=lectura-1"></script>
 </body>
 </html>
