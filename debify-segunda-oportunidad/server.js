@@ -182,6 +182,7 @@ function cabeceraAntiCsrf(req) {
 // Permiso que exige cada ruta del panel (ver ROLES en lib/auth.js).
 function permisoRuta(method, sub) {
   const [a, , c, , e] = sub;
+  if (a === 'propuestas') return 'propuestas';
   if (a === 'empleados') return 'empleados';
   if (a === 'sync') return 'sync';
   if (a === 'config') return method === 'GET' ? 'expedientes.ver' : 'config';
@@ -387,7 +388,16 @@ async function handleAdminApi(req, res, url) {
     if (razonSocial.length > 200 || comentario.length > 4000) return sendError(res, 400, 'Razón social o comentario demasiado largo');
     if (tipoPrevisto && !Object.hasOwn(db.TIPOS_PREVISTOS, tipoPrevisto)) return sendError(res, 400, 'Tipo previsto no válido');
     if (comentario && !auth.tienePermiso(empleado.rol, 'comentarios')) return sendError(res, 403, 'Tu rol no permite añadir comentarios internos');
-    const expediente = db.crearExpedienteEquipo({
+    const fuenteOferta=texto('fuente_oferta'),refOferta=texto('ref_oferta'),confirmaOferta=body.confirma_pago_oferta === 'si';
+    let ofertaAceptada;
+    if(fuenteOferta || refOferta || confirmaOferta) {
+      if (!auth.tienePermiso(empleado.rol, 'propuestas')) return sendError(res, 403, 'Tu rol no permite registrar la aceptación de una propuesta');
+      if(!confirmaOferta || !['parallel','claude'].includes(fuenteOferta) || !/^[A-Za-z0-9_-]{3,100}$/.test(refOferta))
+        return sendError(res,400,'Selecciona la fuente, indica la referencia exacta y confirma que has comprobado el pago.');
+      ofertaAceptada={fuente:fuenteOferta,referencia:refOferta};
+    }
+    let expediente;
+    try { expediente = db.crearExpedienteEquipo({
       nombre,
       email,
       telefono: body.telefono,
@@ -396,7 +406,8 @@ async function handleAdminApi(req, res, url) {
       domicilio: body.domicilio,
       deuda_total: body.deuda_total ? Number(body.deuda_total) : null,
       codigo: body.codigo && /^C?DEB[0-9A-Z]{3,}$/i.test(String(body.codigo).trim()) ? body.codigo : null,
-    }, { razonSocial, tipoPrevisto, comentario, actor });
+    }, { razonSocial, tipoPrevisto, comentario, actor, ofertaAceptada }); }
+    catch(e){if(e.code==='OFERTA_ALTA_NO_DISPONIBLE')return sendError(res,409,e.message);throw e;}
     const link = enlaceCliente(expediente.token);
     const invitacion = auth.tokenAleatorio();
     db.crearInvitacionPortalAlta(expediente, auth.sha256(invitacion), HORAS_INVITACION_PORTAL_ALTA);
@@ -537,41 +548,80 @@ async function handleAdminApi(req, res, url) {
     return sendJson(res, 201, { comentarios: db.listarComentarios(id) });
   }
 
+  if (req.method === 'GET' && sub.length === 1 && sub[0] === 'propuestas') {
+    // Resumen comercial: no exponer textos contractuales, enlaces ni prueba privada del cliente.
+    const propuestas = db.db.prepare(`SELECT p.id, p.expediente_id, e.nombre, e.codigo, p.tipo, p.estado,
+      p.creada_at,p.enviada_at,p.aceptada_at,p.estado_envio,p.intento_at FROM propuestas p LEFT JOIN expedientes e ON e.id = p.expediente_id
+      ORDER BY p.creada_at DESC, p.id DESC`).all();
+    const aceptacionesManuales=db.db.prepare(`SELECT o.fuente,o.referencia,o.enviada_at,o.aceptada_manual_at,e.nombre,e.codigo
+      FROM ofertas_previas o JOIN expedientes e ON e.id=o.expediente_id WHERE o.aceptada_manual_at IS NOT NULL ORDER BY o.aceptada_manual_at DESC`).all();
+    return sendJson(res,200,{propuestas,aceptacionesManuales,origen:'debify',firmasDisponibles:false});
+  }
+
   // GET /api/admin/expedientes/:id/propuestas -> historial de propuestas de honorarios
   if (req.method === 'GET' && sub.length === 3 && sub[0] === 'expedientes' && sub[2] === 'propuestas') {
     const id = Number(sub[1]);
     const expediente = db.getExpedientePorId(id);
     if (!expediente) return sendError(res, 404, 'Expediente no encontrado');
-    return sendJson(res, 200, { propuestas: db.listarPropuestasPorExpediente(id) });
+    return sendJson(res, 200, { propuestas: db.listarPropuestasPorExpediente(id).map(({clave_borrador,proveedor_id,token,...p})=>({...p,...(['confirmado','legado'].includes(p.estado_envio)?{token}:{})})) });
   }
 
-  // POST /api/admin/expedientes/:id/propuestas   { texto }
-  // Crea una propuesta de honorarios y se la envía por email al cliente con
-  // un enlace público para que la lea y la acepte (check + botón, sin firma
-  // electrónica formal).
-  if (req.method === 'POST' && sub.length === 3 && sub[0] === 'expedientes' && sub[2] === 'propuestas') {
-    const id = Number(sub[1]);
-    const expediente = db.getExpedientePorId(id);
-    if (!expediente) return sendError(res, 404, 'Expediente no encontrado');
-    const body = await readJsonBody(req);
-    const texto = (body.texto || '').toString().trim();
-    if (!texto) return sendError(res, 400, 'El texto de la propuesta no puede estar vacío');
-    const tipo = (body.tipo || '').toString().trim() || null;
-
-    const propuesta = db.crearPropuesta(id, texto, tipo, actor);
-    const link = `${BASE_URL}/propuesta/?token=${propuesta.token}`;
-
-    await enviarEmail({
-      to: expediente.email,
+  // El borrador se conserva aunque no haya destinatario ni texto. Enviar reutiliza su ID.
+  if (sub[0] === 'propuestas') {
+    const publico=p=>({id:p.id,expediente_id:p.expediente_id,texto:p.texto,tipo:p.tipo,estado_envio:p.estado_envio,revision:p.revision});
+    if(req.method==='GET' && sub.length===2){
+      const p=db.getPropuestaPorId(Number(sub[1]));
+      return p && p.estado_envio==='borrador'?sendJson(res,200,{propuesta:publico(p)}):sendError(res,404,'Borrador no disponible');
+    }
+    if(req.method==='POST' && sub.length===1){
+      const b=await readJsonBody(req), clave=b.clave;
+      if(typeof clave!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(clave))return sendError(res,400,'Falta la referencia del borrador');
+      const texto=typeof b.texto==='string'?b.texto.trim():'';
+      const tipo=['segunda_oportunidad','concurso_empresa','libre'].includes(b.tipo)?b.tipo:null;
+      const target=Number(b.expediente_id)||null;
+      if(target&&!db.getExpedientePorId(target))return sendError(res,404,'Expediente no encontrado');
+      db.db.prepare(`INSERT INTO propuestas(expediente_id,texto,tipo,token,creada_at,clave_borrador,estado_envio)
+        VALUES(?,?,?,?,?,?,'borrador') ON CONFLICT(clave_borrador) DO NOTHING`).run(target,texto,tipo,auth.tokenAleatorio(),new Date().toISOString(),clave);
+      return sendJson(res,201,{propuesta:publico(db.db.prepare('SELECT * FROM propuestas WHERE clave_borrador=?').get(clave))});
+    }
+    if(req.method==='PUT' && sub.length===2){
+      const id=Number(sub[1]), b=await readJsonBody(req);
+      const texto=typeof b.texto==='string'?b.texto.trim():'';
+      const tipo=['segunda_oportunidad','concurso_empresa','libre'].includes(b.tipo)?b.tipo:null;
+      const target=Number(b.expediente_id)||null;
+      if(target&&!db.getExpedientePorId(target))return sendError(res,404,'Expediente no encontrado');
+      if(db.db.prepare("UPDATE propuestas SET texto=?,tipo=?,expediente_id=?,revision=revision+1 WHERE id=? AND revision=? AND estado_envio='borrador'").run(texto,tipo,target,id,Number(b.revision??-1)).changes!==1)
+        return sendError(res,409,'La propuesta ya no se puede editar como borrador');
+      return sendJson(res,200,{propuesta:publico(db.getPropuestaPorId(id))});
+    }
+    if(req.method==='POST' && sub.length===3 && sub[2]==='enviar'){
+      const id=Number(sub[1]), b=await readJsonBody(req), p=db.getPropuestaPorId(id);
+      if(!p)return sendError(res,404,'Propuesta no encontrada');
+      if(p.estado_envio!=='borrador')return sendJson(res,200,{estado_envio:p.estado_envio});
+      if(p.revision!==b.revision)return sendError(res,409,'El borrador cambió. Vuelve a abrirlo y verifica su contenido antes de enviar.');
+      const exp=p.expediente_id&&db.getExpedientePorId(p.expediente_id);
+      if(!p.texto.trim()||!exp?.email||exp.email!==b.email_confirmado)return sendError(res,400,'Verifica el texto y el correo actual del destinatario antes de enviar');
+      // El estado se reserva antes de la llamada. Repetir una petición no vuelve a mandar el correo.
+      if(db.db.prepare("UPDATE propuestas SET estado_envio='procesando',intento_at=? WHERE id=? AND estado_envio='borrador'").run(new Date().toISOString(),id).changes!==1)
+        return sendJson(res,200,{estado_envio:db.getPropuestaPorId(id).estado_envio});
+      const link=`${BASE_URL}/propuesta/?token=${p.token}`;
+      let resultado;
+      try { resultado=await enviarEmail({
+      to: exp.email,
+      privado: true,
       subject: 'Debify — Propuesta de honorarios',
       body:
-        `Hola ${expediente.nombre},\n\n` +
+        `Hola ${exp.nombre},\n\n` +
         `Te hacemos llegar la propuesta de honorarios para tu expediente. Puedes leerla y confirmarla en este enlace:\n\n` +
         `${link}\n\n` +
         `Un saludo,\nEquipo Debify`,
-    });
-
-    return sendJson(res, 201, { propuesta, link });
+      }); } catch {}
+      const confirmado=!!(resultado?.id && !resultado.simulado && !resultado.error);
+      const estado_envio=confirmado?'confirmado':'no_confirmado';
+      db.db.prepare('UPDATE propuestas SET estado_envio=?,enviada_at=?,proveedor_id=? WHERE id=?').run(estado_envio,confirmado?new Date().toISOString():null,confirmado?resultado.id:null,id);
+      db.registrarAuditoria(exp.id,actor,confirmado?'propuesta_envio_confirmado':'propuesta_envio_no_confirmado',`propuesta ${id}`);
+      return sendJson(res,200,{estado_envio,...(confirmado?{link}:{})});
+    }
   }
 
   // GET /api/admin/impagos -> listado global para la sección "Impagados" del menú
@@ -769,7 +819,7 @@ async function handlePropuestaApi(req, res, url) {
   const parts = url.pathname.split('/').filter(Boolean); // ['api','propuesta', token, ...]
   const token = parts[2];
   const propuesta = token && db.getPropuestaPorToken(token);
-  if (!propuesta) return sendError(res, 404, 'Enlace no válido o propuesta no encontrada');
+  if (!propuesta || !['confirmado','legado'].includes(propuesta.estado_envio)) return sendError(res, 404, 'Enlace no válido o propuesta no encontrada');
 
   const sub = parts.slice(3);
 

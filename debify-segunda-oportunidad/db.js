@@ -28,7 +28,7 @@ const DB_PATH = path.join(DATA_DIR, 'debify.sqlite');
 if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
 
 const db = new DatabaseSync(DB_PATH);
-db.exec('PRAGMA foreign_keys = ON;');
+db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS bloques (
@@ -103,6 +103,16 @@ CREATE TABLE IF NOT EXISTS propuestas (
   aceptada_ip TEXT
 );
 
+CREATE TABLE IF NOT EXISTS ofertas_previas (
+  fuente TEXT NOT NULL CHECK(fuente IN ('parallel','claude')),
+  referencia TEXT NOT NULL,
+  enviada_at TEXT NOT NULL,
+  expediente_id INTEGER UNIQUE REFERENCES expedientes(id) ON DELETE RESTRICT,
+  aceptada_manual_at TEXT,
+  aceptada_manual_por TEXT,
+  PRIMARY KEY (fuente, referencia)
+);
+
 CREATE TABLE IF NOT EXISTS impagos (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   expediente_id INTEGER NOT NULL REFERENCES expedientes(id) ON DELETE CASCADE,
@@ -140,6 +150,29 @@ try {
   db.exec('ALTER TABLE propuestas ADD COLUMN tipo TEXT');
 } catch (err) {
   // ya existe la columna
+}
+
+// Mantener IDs, tokens e historial anterior. «enviada» legado no tenía acuse del proveedor.
+if (!db.prepare('PRAGMA table_info(propuestas)').all().some(c=>c.name==='estado_envio')) {
+  db.exec(`BEGIN IMMEDIATE;
+    CREATE TEMP TABLE propuesta_v1_secuencia AS SELECT seq FROM sqlite_sequence WHERE name='propuestas';
+    CREATE TABLE propuestas_v2 (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      expediente_id INTEGER REFERENCES expedientes(id) ON DELETE CASCADE,
+      texto TEXT NOT NULL DEFAULT '', token TEXT UNIQUE NOT NULL,
+      estado TEXT NOT NULL DEFAULT 'enviada' CHECK(estado IN ('enviada','aceptada')),
+      creada_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, enviada_at TEXT, aceptada_at TEXT, aceptada_nombre TEXT, aceptada_ip TEXT, tipo TEXT,
+      estado_envio TEXT NOT NULL DEFAULT 'legado' CHECK(estado_envio IN ('borrador','procesando','confirmado','no_confirmado','legado')),
+      intento_at TEXT, proveedor_id TEXT, clave_borrador TEXT UNIQUE, revision INTEGER NOT NULL DEFAULT 0
+    );
+    INSERT INTO propuestas_v2(id,expediente_id,texto,token,estado,creada_at,enviada_at,aceptada_at,aceptada_nombre,aceptada_ip,tipo,estado_envio)
+      SELECT id,expediente_id,texto,token,estado,enviada_at,enviada_at,aceptada_at,aceptada_nombre,aceptada_ip,tipo,'legado' FROM propuestas;
+    DROP TABLE propuestas;
+    ALTER TABLE propuestas_v2 RENAME TO propuestas;
+    INSERT INTO sqlite_sequence (name,seq) SELECT 'propuestas',seq FROM propuesta_v1_secuencia WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name='propuestas');
+    UPDATE sqlite_sequence SET seq=max(seq,coalesce((SELECT seq FROM propuesta_v1_secuencia),0)) WHERE name='propuestas';
+    DROP TABLE propuesta_v1_secuencia;
+    COMMIT;`);
 }
 
 // --- Migracion: datos personales del cliente en la ficha de "Expedientes"
@@ -470,12 +503,19 @@ function crearExpediente({ nombre, email, telefono, abogado, dni, domicilio, deu
   return getExpedientePorId(id);
 }
 
-function crearExpedienteEquipo(datos, { razonSocial, tipoPrevisto, comentario, actor }) {
+function crearExpedienteEquipo(datos, { razonSocial, tipoPrevisto, comentario, actor, ofertaAceptada }) {
   db.exec('SAVEPOINT alta_equipo');
   try {
     const exp = crearExpediente(datos);
     db.prepare('UPDATE expedientes SET razon_social = ?, tipo_previsto = ? WHERE id = ?').run(razonSocial || null, tipoPrevisto || null, exp.id);
     if (comentario) crearComentario(exp.id, actor, comentario);
+    if (ofertaAceptada) {
+      const {fuente,referencia}=ofertaAceptada;
+      const r=db.prepare(`UPDATE ofertas_previas SET expediente_id=?, aceptada_manual_at=?, aceptada_manual_por=?
+        WHERE fuente=? AND referencia=? AND expediente_id IS NULL AND aceptada_manual_at IS NULL`).run(exp.id,nowIso(),actor,fuente,referencia);
+      if(r.changes!==1){const e=new Error('La oferta no está verificada o ya está vinculada. No se ha dado de alta al cliente.');e.code='OFERTA_ALTA_NO_DISPONIBLE';throw e;}
+      registrarAuditoria(exp.id,actor,'oferta_previa_aceptada',`${fuente}:${referencia}`);
+    }
     const resultado = getExpedientePorId(exp.id);
     db.exec('RELEASE alta_equipo');
     return resultado;
@@ -544,8 +584,8 @@ function crearPropuesta(expedienteId, texto, tipo, actor = 'abogado') {
   const token = generarToken();
   const ts = nowIso();
   db.prepare(
-    `INSERT INTO propuestas (expediente_id, texto, token, estado, enviada_at, tipo) VALUES (?, ?, ?, 'enviada', ?, ?)`
-  ).run(expedienteId, texto, token, ts, tipo || null);
+    `INSERT INTO propuestas (expediente_id, texto, token, estado, creada_at, enviada_at, tipo, estado_envio) VALUES (?, ?, ?, 'enviada', ?, ?, ?, 'legado')`
+  ).run(expedienteId, texto, token, ts, ts, tipo || null);
   const id = Number(db.prepare('SELECT last_insert_rowid() AS id').get().id);
   registrarAuditoria(expedienteId, actor, 'propuesta_enviada', null);
   return getPropuestaPorId(id);
@@ -561,7 +601,7 @@ function getPropuestaPorToken(token) {
 
 function listarPropuestasPorExpediente(expedienteId) {
   return db
-    .prepare('SELECT * FROM propuestas WHERE expediente_id = ? ORDER BY enviada_at DESC')
+    .prepare('SELECT * FROM propuestas WHERE expediente_id = ? ORDER BY creada_at DESC, id DESC')
     .all(expedienteId);
 }
 
