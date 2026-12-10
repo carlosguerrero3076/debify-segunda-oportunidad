@@ -355,10 +355,19 @@ async function handleAdminApi(req, res, url) {
   // Listas específicas por área: sólo devuelven los campos que muestra cada vista.
   if (req.method === 'GET' && sub.length === 1 && ['abogados','documental'].includes(sub[0])) {
     const esDocumental = sub[0] === 'documental';
+    // No cuentan texto, accesos, revisiones del equipo ni actividad de otros sistemas.
+    const ultimaSubida = esDocumental ? new Map(db.db.prepare(`
+      SELECT expediente_id, MAX(created_at) AS fecha FROM auditoria
+      WHERE actor='cliente' AND accion='documento_subido' GROUP BY expediente_id
+    `).all().map(r => [r.expediente_id, r.fecha])) : null;
+    const ahora = Date.now();
+
     const expedientes = db.listarExpedientes().map(({id,nombre,codigo,email,abogado,fase,estado}) => {
       if (!esDocumental) return { id,nombre,codigo,abogado,fase };
       const p=db.calcularProgreso(id);
-      return { id,nombre,codigo,email,fase,estado,avanceDocumental:{ total:p.totalObligatorios, aportados:p.completadosObligatorios, validados:p.validadosObligatorios } };
+      const fecha = Date.parse(ultimaSubida.get(id));
+      const diasSinSubirDebify = Number.isFinite(fecha) && fecha <= ahora ? Math.floor((ahora - fecha) / 86400000) : null;
+      return { id,nombre,codigo,email,fase,estado,diasSinSubirDebify,avanceDocumental:{ total:p.totalObligatorios, aportados:p.completadosObligatorios, validados:p.validadosObligatorios } };
     });
     return sendJson(res, 200, { expedientes });
   }
