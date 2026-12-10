@@ -43,6 +43,7 @@ const COOKIE_CLIENTE = 'dbf_c';
 const HORAS_SESION_EMPLEADO = 12;
 const HORAS_SESION_CLIENTE = 12;
 const MINUTOS_ENLACE_CLIENTE = 30;
+const HORAS_INVITACION_PORTAL_ALTA = 48;
 
 // IMPORTANTE - PERSISTENCIA: si STORAGE_DIR esta definida (por ejemplo
 // /var/data, apuntando a un Disco persistente de Render), los archivos
@@ -343,16 +344,20 @@ async function handleAdminApi(req, res, url) {
       codigo: body.codigo && /^C?DEB[0-9A-Z]{3,}$/i.test(String(body.codigo).trim()) ? body.codigo : null,
     });
     const link = enlaceCliente(expediente.token);
+    const invitacion = auth.tokenAleatorio();
+    db.crearInvitacionPortalAlta(expediente, auth.sha256(invitacion), HORAS_INVITACION_PORTAL_ALTA);
+    const enlacePortal = `${BASE_URL}/portal/#invitacion=${invitacion}`;
 
     await enviarEmail({
       to: expediente.email,
-      subject: 'Debify — Documentación para tu expediente de Segunda Oportunidad',
+      subject: 'Debify: acceso privado y documentación de tu expediente',
       body:
         `Hola ${expediente.nombre},\n\n` +
-        `Para poder preparar tu demanda necesitamos que nos aportes una serie de datos y documentos.\n` +
-        `Accede a este enlace personal y ve completándolo a tu ritmo — te iremos indicando qué porcentaje te falta:\n\n` +
-        `${link}\n\n` +
+        `Ya puedes consultar tu expediente y los próximos pasos en tu área privada:\n${enlacePortal}\n\n` +
+        `Este enlace es personal, sirve una sola vez y caduca en 48 horas. Si ya no funciona, puedes pedir otro en ${BASE_URL}/portal/.\n\n` +
+        `Para aportar los datos y documentos que necesitamos para preparar tu demanda, entra aquí:\n${link}\n\n` +
         `Un saludo,\nEquipo Debify`,
+      privado: true,
     });
 
     return sendJson(res, 201, { expediente, link });
@@ -1153,6 +1158,17 @@ async function handlePortalApi(req, res, url) {
     return sendJson(res, 200, respuesta);
   }
 
+  // POST: el lector de correo puede abrir el enlace sin gastar la invitación.
+  if (req.method === 'POST' && sub[0] === 'invitacion' && sub.length === 1) {
+    const body = await readJsonBody(req);
+    const token = typeof body.token === 'string' ? body.token : '';
+    const acceso = /^[A-Za-z0-9_-]{43}$/.test(token) ? db.consumirInvitacionPortalAlta(auth.sha256(token)) : null;
+    if (!acceso) return sendError(res, 404, 'Este enlace ya se usó, ha caducado o no es válido.');
+    abrirSesionCliente(req, res, { expedienteId: acceso.expediente_id });
+    db.registrarAuditoria(acceso.expediente_id, 'cliente', 'portal_acceso_invitacion_alta', null);
+    return sendJson(res, 200, { ok: true });
+  }
+
   // POST /api/portal/desde-enlace { token } -> sesión con el enlace personal existente
   if (req.method === 'POST' && sub[0] === 'desde-enlace') {
     const body = await readJsonBody(req);
@@ -1169,8 +1185,27 @@ async function handlePortalApi(req, res, url) {
     if (!s) return sendError(res, 401, 'Sesión no iniciada o caducada');
     const exps = db.expedientesDeSesionCliente(s);
     return sendJson(res, 200, {
-      expedientes: exps.map((e) => ({ ...db.perfilCliente(e), enlaceDocumentacion: enlaceCliente(e.token) })),
+      expedientes: exps.map((e) => {
+        const propuestas = db.db.prepare(`SELECT id, aceptada_at FROM propuestas
+          WHERE expediente_id = ? AND estado = 'aceptada' AND aceptada_at IS NOT NULL
+          ORDER BY aceptada_at DESC, id DESC`).all(e.id);
+        return { ...db.perfilCliente(e, { soloCodigoPanel: true }), propuestas, enlaceDocumentacion: enlaceCliente(e.token) };
+      }),
     });
+  }
+
+  // Copia de un presupuesto aceptado, solo dentro de la sesión del
+  // expediente. No se entrega el token de propuesta ni IP de aceptación.
+  if (req.method === 'GET' && sub[0] === 'presupuesto' && sub.length === 3) {
+    const s = sesionClienteDeLaPeticion(req);
+    if (!s) return sendError(res, 401, 'Sesión no iniciada o caducada');
+    if (!sub.slice(1).every((v) => /^[1-9]\d{0,14}$/.test(v))) return sendError(res, 404, 'Presupuesto no disponible');
+    const [expedienteId, propuestaId] = sub.slice(1).map(Number);
+    if (!db.expedientesDeSesionCliente(s).some((e) => e.id === expedienteId)) return sendError(res, 404, 'Presupuesto no disponible');
+    const propuesta = db.db.prepare(`SELECT texto, aceptada_at, aceptada_nombre FROM propuestas
+      WHERE id = ? AND expediente_id = ? AND estado = 'aceptada' AND aceptada_at IS NOT NULL`).get(propuestaId, expedienteId);
+    if (!propuesta) return sendError(res, 404, 'Presupuesto no disponible');
+    return sendJson(res, 200, { propuesta });
   }
 
   // POST /api/portal/salir
