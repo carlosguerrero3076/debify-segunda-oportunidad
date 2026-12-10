@@ -330,19 +330,26 @@ async function handleAdminApi(req, res, url) {
   // POST /api/admin/expedientes
   if (req.method === 'POST' && sub.length === 1 && sub[0] === 'expedientes') {
     const body = await readJsonBody(req);
-    if (!body.nombre || !body.email) {
-      return sendError(res, 400, 'Nombre y email son obligatorios');
-    }
-    const expediente = db.crearExpediente({
-      nombre: body.nombre,
-      email: body.email,
+    const texto = (k) => typeof body[k] === 'string' ? body[k].trim() : '';
+    const razonSocial = texto('razon_social');
+    const tipoPrevisto = texto('tipo_previsto');
+    const comentario = texto('comentario_interno');
+    const nombre = texto('nombre') || razonSocial;
+    const email = texto('email');
+    if (!nombre || !email) return sendError(res, 400, 'Indica un nombre o razón social, y un email');
+    if (razonSocial.length > 200 || comentario.length > 4000) return sendError(res, 400, 'Razón social o comentario demasiado largo');
+    if (tipoPrevisto && !Object.hasOwn(db.TIPOS_PREVISTOS, tipoPrevisto)) return sendError(res, 400, 'Tipo previsto no válido');
+    if (comentario && !auth.tienePermiso(empleado.rol, 'comentarios')) return sendError(res, 403, 'Tu rol no permite añadir comentarios internos');
+    const expediente = db.crearExpedienteEquipo({
+      nombre,
+      email,
       telefono: body.telefono,
       abogado: body.abogado,
       dni: body.dni,
       domicilio: body.domicilio,
       deuda_total: body.deuda_total ? Number(body.deuda_total) : null,
       codigo: body.codigo && /^C?DEB[0-9A-Z]{3,}$/i.test(String(body.codigo).trim()) ? body.codigo : null,
-    });
+    }, { razonSocial, tipoPrevisto, comentario, actor });
     const link = enlaceCliente(expediente.token);
     const invitacion = auth.tokenAleatorio();
     db.crearInvitacionPortalAlta(expediente, auth.sha256(invitacion), HORAS_INVITACION_PORTAL_ALTA);
