@@ -320,6 +320,8 @@ document.querySelectorAll('.nav-btn').forEach((btn) => {
 });
 
 function cargarVista(nombre) {
+  if (nombre !== 'propuestas') { ++cargaVistaPropuestas; document.getElementById('contenido-propuestas').replaceChildren(); }
+  else document.getElementById('detalle-contenido').replaceChildren();
   document.querySelectorAll('.view').forEach((v) => v.classList.add('hidden'));
   document.querySelectorAll('.nav-btn').forEach((b) => b.classList.remove('active'));
   document.getElementById(`view-${nombre}`)?.classList.remove('hidden');
@@ -327,6 +329,7 @@ function cargarVista(nombre) {
 
   if (nombre === 'expedientes') cargarExpedientes();
   if (nombre === 'documental') cargarDocumental();
+  if (nombre === 'propuestas' && puede('propuestas')) cargarVistaPropuestas();
   if (nombre === 'impagados') cargarImpagados();
   if (nombre === 'config') cargarConfig();
   if (nombre === 'empleados') cargarEmpleados();
@@ -365,38 +368,47 @@ function etiquetaFase(valor, fases) {
 }
 
 async function cargarExpedientes() {
-  const [{ expedientes }, fases] = await Promise.all([api('/expedientes'), obtenerFases()]);
   const tbody = document.getElementById('tabla-expedientes');
   const vacio = document.getElementById('expedientes-vacio');
-
-  if (expedientes.length === 0) {
-    tbody.innerHTML = '';
-    vacio.classList.remove('hidden');
-    return;
-  }
-  vacio.classList.add('hidden');
-
-  tbody.innerHTML = expedientes
-    .map(
-      (exp) => `
-    <tr data-id="${exp.id}" class="fila-expediente" style="cursor:pointer">
-      <td>${escapeHtml(exp.nombre)}</td>
-      <td>${escapeHtml(exp.email)}</td>
-      <td>${escapeHtml(exp.abogado || '—')}</td>
-      <td><span class="badge badge-fase">${escapeHtml(etiquetaFase(exp.fase, fases))}</span></td>
-      <td>${fmtFecha(exp.created_at)}</td>
-      <td><button class="btn-secondary" data-id="${exp.id}" data-origen="expedientes">Ver</button></td>
-    </tr>`
-    )
-    .join('');
-
-  tbody.querySelectorAll('tr, button').forEach((el) => {
-    el.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const id = el.dataset.id || el.closest('tr')?.dataset.id;
-      if (id) abrirDetalle(Number(id), 'expedientes');
-    });
-  });
+  const buscar = document.getElementById('exp-buscar');
+  const selector = document.getElementById('exp-fase');
+  const resumen = document.getElementById('resumen-expedientes');
+  const recuento = document.getElementById('exp-recuento');
+  const fasePrev = selector.value;
+  recuento.textContent = 'Cargando expedientes…';
+  let expedientes, fases;
+  try { [{ expedientes }, fases] = await Promise.all([api('/expedientes'), obtenerFases()]); }
+  catch { recuento.textContent = 'No se pudo cargar la lista. Vuelve a abrir Expedientes.'; return; }
+  selector.replaceChildren(new Option('Todas las fases',''));
+  for (const f of fases) selector.add(new Option(f.label,f.value));
+  selector.value = fases.some(f => f.value === fasePrev) ? fasePrev : '';
+  const tonos = { documental:'doc', redaccion_demanda:'amber', demanda_presentada:'blue', proceso_en_marcha:'purple', nombramiento_ac:'purple', solicitud_epi:'blue', concesion_exoneracion:'green', denegacion:'red' };
+  const tarjetas = [ ['Total de expedientes',expedientes.length,'blue'], ['En fase documental',expedientes.filter(e=>e.fase==='documental').length,'doc'], ['Con exoneración concedida',expedientes.filter(e=>e.fase==='concesion_exoneracion').length,'green'] ];
+  resumen.innerHTML = tarjetas.map(([label,n,tono]) => `<article class="exp-tarjeta exp-${tono}"><span>${label}</span><strong>${n.toLocaleString('es-ES')}</strong></article>`).join('');
+  const normalizar = (v) => String(v ?? '').toLocaleLowerCase('es').normalize('NFD').replace(/\p{Diacritic}/gu,'');
+  const pintar = () => {
+    const q = normalizar(buscar.value.trim());
+    const filas = expedientes.filter(e => (!selector.value || e.fase===selector.value) && [e.nombre,e.email,e.codigo].some(d=>normalizar(d).includes(q)));
+    recuento.textContent = `${filas.length} de ${expedientes.length} expedientes`;
+    vacio.classList.toggle('hidden', filas.length>0);
+    vacio.textContent = expedientes.length ? 'No hay expedientes con estos filtros.' : 'Todavía no hay expedientes.';
+    tbody.innerHTML = filas.map(exp => `
+      <tr data-id="${exp.id}" class="fila-expediente">
+        <td data-label="Cliente"><strong>${escapeHtml(exp.nombre)}</strong>${exp.codigo ? `<small>${escapeHtml(exp.codigo)}</small>` : ''}</td>
+        <td data-label="Email">${escapeHtml(exp.email)}</td>
+        <td data-label="Abogado">${escapeHtml(exp.abogado || 'Sin asignar')}</td>
+        <td data-label="Fase"><span class="exp-fase-chip exp-${tonos[exp.fase] || 'doc'}">${escapeHtml(etiquetaFase(exp.fase,fases))}</span></td>
+        <td data-label="Alta">${fmtFecha(exp.created_at)}</td>
+        <td><button class="btn-secondary" data-id="${exp.id}" data-origen="expedientes" aria-label="Ver expediente de ${escapeHtml(exp.nombre)}">Ver</button></td>
+      </tr>`).join('');
+  };
+  tbody.onclick = (e) => {
+    const id = e.target.closest('tr[data-id]')?.dataset.id;
+    if (id) abrirDetalle(Number(id), 'expedientes');
+  };
+  buscar.oninput = pintar;
+  selector.onchange = pintar;
+  pintar();
 }
 
 // ---------------------------------------------------------------------
@@ -740,50 +752,7 @@ async function renderDetalle(id) {
     renderDetalle(id);
   });
 
-  const selectTipoPropuesta = document.getElementById('select-tipo-propuesta');
-  if (selectTipoPropuesta) {
-    const contDetalle = cont;
-    actualizarCamposPlantilla(contDetalle);
-    selectTipoPropuesta.addEventListener('change', () => actualizarCamposPlantilla(contDetalle));
-    contDetalle.querySelectorAll('input[name="p_forma_pago"]').forEach((r) => {
-      r.addEventListener('change', () => actualizarCamposPlantilla(contDetalle));
-    });
-    document.getElementById('btn-generar-propuesta')?.addEventListener('click', () => {
-      const form = document.getElementById('form-propuesta');
-      const datos = leerDatosFormularioPropuesta(form, expediente);
-      const tipo = selectTipoPropuesta.value;
-      let texto = '';
-      if (tipo === 'segunda_oportunidad') texto = generarTextoSegundaOportunidad(datos);
-      else if (tipo === 'concurso_empresa') texto = generarTextoConcursoEmpresa(datos);
-      document.getElementById('textarea-propuesta').value = texto;
-    });
-  }
-
-  document.getElementById('form-propuesta')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const fd = new FormData(e.target);
-    const texto = (fd.get('texto') || '').toString().trim();
-    const tipo = (fd.get('tipo') || '').toString();
-    if (!texto) return;
-    const btn = e.target.querySelector('button[type=submit]');
-    btn.disabled = true;
-    btn.textContent = 'Enviando...';
-    try {
-      const { link } = await api(`/expedientes/${id}/propuestas`, { method: 'POST', body: JSON.stringify({ texto, tipo }) });
-      await renderDetalle(id);
-      abrirModal(`
-        <h3>Propuesta enviada</h3>
-        <p>Se ha enviado un email al cliente con este enlace para que la lea y la acepte:</p>
-        <input type="text" readonly value="${link}" onclick="this.select()" />
-        <div class="modal-acciones"><button class="btn-primary" id="modal-ok">Entendido</button></div>
-      `);
-      document.getElementById('modal-ok').addEventListener('click', cerrarModal);
-    } catch (err) {
-      alert('Error: ' + err.message);
-      btn.disabled = false;
-      btn.textContent = 'Enviar propuesta al cliente';
-    }
-  });
+  vincularFormularioPropuesta(cont, id, expediente, () => renderDetalle(id));
 
   document.getElementById('form-impago')?.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1113,6 +1082,95 @@ function actualizarCamposPlantilla(cont) {
   const formaPago = cont.querySelector('input[name="p_forma_pago"]:checked')?.value || 'cuota';
   cont.querySelector('#campos-forma-cuota').classList.toggle('hidden', formaPago !== 'cuota');
   cont.querySelector('#campos-forma-pronto').classList.toggle('hidden', formaPago !== 'pronto');
+}
+
+let cargaVistaPropuestas = 0;
+async function cargarVistaPropuestas() {
+  const turno = ++cargaVistaPropuestas;
+  const estado = document.getElementById('estado-propuestas');
+  const cont = document.getElementById('contenido-propuestas');
+  const selector = document.getElementById('elegir-expediente-propuesta');
+  const buscar = document.getElementById('buscar-expediente-propuesta');
+  selector.disabled = true;
+  cont.replaceChildren();
+  estado.textContent = 'Cargando expedientes…';
+  try {
+    const { expedientes } = await api('/expedientes');
+    if (turno !== cargaVistaPropuestas) return;
+    const mostrarResultados = () => {
+      const filtro = buscar.value.trim().toLocaleLowerCase('es');
+      const fil = expedientes.filter(e => [e.nombre,e.codigo,e.email].some(x=>String(x || '').toLocaleLowerCase('es').includes(filtro)));
+      selector.replaceChildren(new Option('Selecciona un expediente',''));
+      for (const e of fil.slice(0,100)) selector.add(new Option([e.codigo,e.nombre,e.email].filter(Boolean).join(' · '),e.id));
+      selector.disabled = !fil.length;
+      cont.replaceChildren();
+      estado.textContent = fil.length > 100 ? 'Afina la búsqueda para encontrar el expediente.' : fil.length ? '' : 'No hay expedientes que coincidan.';
+    };
+    const abrir = async () => {
+      const id = Number(selector.value);
+      cont.replaceChildren();
+      if (!id) return;
+      try {
+        const [{ expediente }, { propuestas }] = await Promise.all([api(`/expedientes/${id}`),api(`/expedientes/${id}/propuestas`)]);
+        if (turno !== cargaVistaPropuestas || Number(selector.value) !== id) return;
+        estado.textContent = '';
+        cont.innerHTML = `<p class="muted">Destinatario: <strong>${escapeHtml(expediente.email)}</strong></p>${renderPropuestas(propuestas, expediente)}`;
+        vincularFormularioPropuesta(cont,id,expediente,abrir);
+      } catch (err) { if (Number(selector.value)===id) estado.textContent = err.message; }
+    };
+    buscar.oninput = mostrarResultados;
+    selector.onchange = abrir;
+    mostrarResultados();
+  } catch (err) { if (turno===cargaVistaPropuestas) estado.textContent = err.message; }
+}
+
+function vincularFormularioPropuesta(cont, id, expediente, alEnviar) {
+  if (!puede('propuestas')) return;
+  const selectTipoPropuesta = cont.querySelector('#select-tipo-propuesta');
+  if (selectTipoPropuesta) {
+    const contDetalle = cont;
+    actualizarCamposPlantilla(contDetalle);
+    selectTipoPropuesta.addEventListener('change', () => actualizarCamposPlantilla(contDetalle));
+    contDetalle.querySelectorAll('input[name="p_forma_pago"]').forEach((r) => {
+      r.addEventListener('change', () => actualizarCamposPlantilla(contDetalle));
+    });
+    cont.querySelector('#btn-generar-propuesta')?.addEventListener('click', () => {
+      const form = cont.querySelector('#form-propuesta');
+      const datos = leerDatosFormularioPropuesta(form, expediente);
+      const tipo = selectTipoPropuesta.value;
+      let texto = '';
+      if (tipo === 'segunda_oportunidad') texto = generarTextoSegundaOportunidad(datos);
+      else if (tipo === 'concurso_empresa') texto = generarTextoConcursoEmpresa(datos);
+      cont.querySelector('#textarea-propuesta').value = texto;
+    });
+  }
+
+  cont.querySelector('#form-propuesta')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const texto = (fd.get('texto') || '').toString().trim();
+    const tipo = (fd.get('tipo') || '').toString();
+    if (!texto) return;
+    const btn = e.target.querySelector('button[type=submit]');
+    if (!window.confirm(`Enviar esta propuesta a ${expediente.email}?`)) return;
+    btn.disabled = true;
+    btn.textContent = 'Enviando...';
+    try {
+      const { link } = await api(`/expedientes/${id}/propuestas`, { method: 'POST', body: JSON.stringify({ texto, tipo }) });
+      await alEnviar();
+      abrirModal(`
+        <h3>Propuesta registrada</h3>
+        <p>El sistema ha intentado enviar el correo. Este es el enlace para leer y aceptar la propuesta; no confirma la entrega:</p>
+        <input type="text" readonly value="${escapeHtml(link)}" onclick="this.select()" />
+        <div class="modal-acciones"><button class="btn-primary" id="modal-ok">Entendido</button></div>
+      `);
+      document.getElementById('modal-ok').addEventListener('click', cerrarModal);
+    } catch (err) {
+      alert('Error: ' + err.message);
+      btn.disabled = false;
+      btn.textContent = 'Enviar propuesta al cliente';
+    }
+  });
 }
 
 function renderPropuestas(propuestas, expediente) {
