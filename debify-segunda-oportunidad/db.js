@@ -223,6 +223,12 @@ CREATE TABLE IF NOT EXISTS accesos_cliente (
   used_at TEXT,
   ip TEXT
 );
+CREATE TABLE IF NOT EXISTS invitaciones_portal_alta (
+  token_hash TEXT PRIMARY KEY,
+  expediente_id INTEGER NOT NULL REFERENCES expedientes(id) ON DELETE CASCADE,
+  email TEXT NOT NULL COLLATE NOCASE,
+  expires_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS sesiones_cliente (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   token_hash TEXT NOT NULL UNIQUE,
@@ -868,6 +874,16 @@ function consumirAccesoCliente(tokenHash) {
   db.prepare('UPDATE accesos_cliente SET used_at = ? WHERE id = ?').run(nowIso(), a.id);
   return a.email;
 }
+function crearInvitacionPortalAlta(expediente, tokenHash, horas) {
+  db.prepare(`INSERT INTO invitaciones_portal_alta (token_hash, expediente_id, email, expires_at)
+    VALUES (?, ?, ?, ?)`).run(tokenHash, expediente.id, expediente.email.trim(), new Date(Date.now() + horas * 3600000).toISOString());
+}
+function consumirInvitacionPortalAlta(tokenHash) {
+  return db.prepare(`DELETE FROM invitaciones_portal_alta AS i
+    WHERE i.token_hash = ? AND i.expires_at > ? AND EXISTS (
+      SELECT 1 FROM expedientes AS e WHERE e.id = i.expediente_id AND trim(e.email) = i.email COLLATE NOCASE
+    ) RETURNING expediente_id`).get(tokenHash, nowIso()) || null;
+}
 function crearSesionCliente(tokenHash, { email, expedienteId, horas, ip }) {
   const ahora = new Date();
   db.prepare(
@@ -900,6 +916,7 @@ function limpiarCaducados() {
   db.prepare('DELETE FROM sesiones_empleado WHERE expires_at < ?').run(ahora);
   db.prepare('DELETE FROM restablecimientos_empleado WHERE expires_at <= ?').run(ahora);
   db.prepare('DELETE FROM sesiones_cliente WHERE expires_at < ?').run(ahora);
+  db.prepare('DELETE FROM invitaciones_portal_alta WHERE expires_at <= ?').run(ahora);
   db.prepare('DELETE FROM accesos_cliente WHERE expires_at < ?').run(new Date(Date.now() - 7 * 86400000).toISOString());
 }
 
@@ -969,7 +986,7 @@ const PASOS_POR_FASE = {
   denegacion: 'Tu abogada se pondrá en contacto contigo para explicarte la resolución y las opciones.',
 };
 
-function perfilCliente(exp) {
+function perfilCliente(exp, { soloCodigoPanel = false } = {}) {
   const progreso = calcularProgreso(exp.id);
   const pendientes = [];
   const enRevision = [];
@@ -991,16 +1008,26 @@ function perfilCliente(exp) {
     }
   }
   const fase = FASES.find((f) => f.value === exp.fase) || FASES[0];
-  const panel = getResumenPanelDeExpediente(exp);
+  // En el área privada no asociamos pagos o estado por solo correo. Una
+  // misma dirección puede tener varios expedientes independientes.
+  let panel = null;
+  if (soloCodigoPanel) {
+    const fila = exp.codigo && db.prepare('SELECT * FROM panel_resumen WHERE codigo = ?').get(String(exp.codigo).toUpperCase());
+    if (fila && (!fila.email || fila.email.toLowerCase() === String(exp.email || '').toLowerCase())) {
+      try { panel = { ...JSON.parse(fila.datos_json), codigo: fila.codigo, actualizado_at: fila.actualizado_at }; } catch {}
+    }
+  } else {
+    panel = getResumenPanelDeExpediente(exp);
+  }
   const pasos = [];
-  if (aCorregir.length) pasos.push(`Corregir ${aCorregir.length} punto(s) que hemos devuelto con un motivo.`);
-  if (pendientes.length) pasos.push(`Aportar ${pendientes.length} punto(s) obligatorio(s) pendiente(s).`);
-  if (enRevision.length) pasos.push(`El equipo está revisando ${enRevision.length} punto(s) que ya has subido.`);
+  if (aCorregir.length) pasos.push(aCorregir.length === 1 ? 'Corrige el documento que te hemos devuelto.' : `Corrige los ${aCorregir.length} documentos que te hemos devuelto.`);
+  if (pendientes.length) pasos.push(pendientes.length === 1 ? 'Aporta el documento obligatorio pendiente.' : `Aporta los ${pendientes.length} documentos obligatorios pendientes.`);
+  if (enRevision.length) pasos.push(enRevision.length === 1 ? 'El equipo está revisando un documento que ya has subido.' : `El equipo está revisando ${enRevision.length} documentos que ya has subido.`);
   if (panel && Array.isArray(panel.proximos_pasos)) panel.proximos_pasos.forEach((p) => pasos.push(String(p)));
-  pasos.push(PASOS_POR_FASE[fase.value] || '');
+  if (!soloCodigoPanel || !panel?.fase || panel.fase === fase.label) pasos.push(PASOS_POR_FASE[fase.value] || '');
   return {
     expediente: { id: exp.id, codigo: exp.codigo || (panel && panel.codigo) || null, nombre: exp.nombre, alta: exp.created_at },
-    fase: { value: fase.value, label: (panel && panel.fase) || fase.label },
+    fase: { value: fase.value, label: (panel && panel.fase) || fase.label, actualizado: panel?.fase ? panel.actualizado_at : null },
     documentacion: {
       porcentajeAportado: progreso.porcentajeTotal,
       porcentajeValidado: progreso.porcentajeValidado,
@@ -1085,6 +1112,8 @@ module.exports = {
   cerrarSesionesEmpleado,
   expedientesPorEmail,
   crearAccesoCliente,
+  crearInvitacionPortalAlta,
+  consumirInvitacionPortalAlta,
   consumirAccesoCliente,
   crearSesionCliente,
   getSesionCliente,
