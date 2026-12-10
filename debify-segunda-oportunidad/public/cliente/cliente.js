@@ -20,11 +20,29 @@ function escapeHtml(str) {
   return String(str ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-// Igual que escapeHtml, pero convierte además las URLs en enlaces clicables
-// (los textos de ayuda de muchas preguntas incluyen el enlace al trámite).
-function linkificar(str) {
-  const escapado = escapeHtml(str);
-  return escapado.replace(/(https?:\/\/[^\s<]+[^\s<.,;:)])/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
+const VIDA_LABORAL = 'https://portal.seg-social.gob.es/wps/portal/importass/importass/Categorias/Vida%20laboral%20e%20informes/Informes%20sobre%20tu%20situacion%20laboral/Informe%20de%20tu%20vida%20laboral';
+const SEPE_CERT = 'https://sede.sepe.gob.es/portalSede/procedimientos-y-servicios/personas/proteccion-por-desempleo/obtencion-de-certificados';
+const SS_CERT = 'https://prestaciones.seg-social.es/certificados.html';
+function enlaceAyuda(url, titulo) {
+  try {
+    const u = new URL(url); if (u.protocol !== 'https:' || u.username || u.password) return escapeHtml(titulo);
+    return `<a href="${escapeHtml(u.href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(titulo)} <span aria-hidden="true">↗</span><span class="visually-hidden"> (abre en otra pestaña)</span></a>`;
+  } catch { return escapeHtml(titulo); }
+}
+function textoAyuda(str) {
+  return String(str||'').split(/(https:\/\/[^\s<>"']+)/g).map((texto,i)=>{
+    if(i%2===0) return escapeHtml(texto);
+    const url=texto.replace(/[.,;:)]+$/,'');
+    return enlaceAyuda(url,'Abrir el enlace indicado')+escapeHtml(texto.slice(url.length));
+  }).join('');
+}
+function ayudaRequisito(item) {
+  const etiqueta=String(item.etiqueta||'').toLowerCase();
+  if(etiqueta==='situación laboral') return '<p><b>Qué necesitamos:</b> cómo trabajas ahora o si no estás trabajando.</p><p><b>Cómo rellenarlo:</b> escribe, por ejemplo, «trabajo por cuenta ajena», «soy autónomo/a», «estoy en desempleo» o «estoy jubilado/a». Si tu situación es otra, descríbela brevemente.</p>';
+  if(etiqueta==='informe de vida laboral') return '<p><b>Qué necesitamos:</b> el informe de tu vida laboral, donde aparecen tus altas y bajas en la Seguridad Social.</p><p><b>Cómo conseguirlo:</b> abre Importass, pulsa «Consultar vida laboral», identifícate y descarga el PDF. También puedes pedir el envío al domicilio registrado.</p>'+enlaceAyuda(VIDA_LABORAL,'Solicitar vida laboral en Importass');
+  if(etiqueta.startsWith('ingresos mensuales')) return '<p><b>Qué necesitamos:</b> cuánto ingresas al mes, en euros.</p><p><b>Cómo calcularlo:</b> indica el salario neto o la pensión. Si eres autónomo/a, estima los ingresos mensuales descontando los gastos del negocio. Si actualmente no tienes ingresos, indícalo.</p>';
+  if(etiqueta==='documento que justifique ingresos') return '<p><b>Qué necesitamos:</b> justificantes de los ingresos que has indicado.</p><ul><li><b>Por cuenta ajena:</b> últimas 3 nóminas, desde el portal de tu empresa o pidiéndolas a personal.</li><li><b>Autónomo/a:</b> modelos 303 (IVA) y 130 (IRPF) de los últimos 3 trimestres; usa tus copias presentadas o pídeselas a tu gestoría.</li><li><b>Desempleo o pensión:</b> descarga el certificado de tu prestación o de tu pensión.</li></ul><p>'+enlaceAyuda(SEPE_CERT,'Certificados de prestaciones del SEPE')+' · '+enlaceAyuda(SS_CERT,'Certificados de la Seguridad Social')+'</p>';
+  return item.ayuda ? '<p>'+textoAyuda(item.ayuda)+'</p>' : '';
 }
 
 async function cargar() {
@@ -57,7 +75,7 @@ function render({ expediente, progreso }) {
   const todos = progreso.bloques.flatMap(b => b.items.map(i=>({i,b})));
   const siguiente = todos.find(({i})=>i.respuesta?.estado==='rechazado') || todos.find(({i})=>i.obligatorio && i.respuesta?.estado!=='aportado');
   const saltar = document.getElementById('siguiente-documental');
-  saltar.innerHTML = siguiente ? `<div><p class="doc-kicker">${siguiente.i.respuesta?.estado==='rechazado' ? 'Primero, revisa esto' : 'Tu siguiente paso'}</p><h2>${escapeHtml(siguiente.i.etiqueta)}</h2><p>${escapeHtml(siguiente.b.nombre)}</p></div><button type="button" id="ir-siguiente">Ir a este apartado</button>` : '<div><p class="doc-kicker">Siguiente paso</p><h2>Debify revisará lo que has enviado</h2><p>Puedes consultar abajo el estado de cada apartado.</p></div>';
+  saltar.innerHTML = siguiente ? `<div><p class="doc-kicker">${siguiente.i.respuesta?.estado==='rechazado' ? 'Primero, revisa esto' : 'Tu siguiente paso'}</p><h2>${escapeHtml(siguiente.i.etiqueta)}</h2><p>${escapeHtml(siguiente.b.nombre)} · ${siguiente.i.respuesta?.estado==='rechazado' ? 'Consulta el motivo y aporta la corrección.' : siguiente.i.tipo==='campo' ? 'Rellena y guarda el dato.' : 'Consulta «Más info» si no sabes qué documento subir.'}</p></div><button type="button" id="ir-siguiente">${siguiente.i.respuesta?.estado==='rechazado' ? 'Ver qué corregir' : siguiente.i.tipo==='campo' ? 'Rellenar el dato' : 'Ir al documento'}</button>` : '<div><p class="doc-kicker">Siguiente paso</p><h2>Debify revisará lo que has enviado</h2><p>Puedes consultar abajo el estado de cada apartado.</p></div>';
   saltar.querySelector('button')?.addEventListener('click',()=>{
     const item = document.getElementById(`item-${siguiente.i.id}`);
     item.closest('details').open = true;
@@ -88,6 +106,7 @@ function render({ expediente, progreso }) {
           fila.dataset.resultado=reemplazo.dataset.resultado;
         } else {
           const teniaFoco=fila.contains(document.activeElement);
+          if(fila.querySelector('.item-mas-info')?.open && reemplazo.querySelector('.item-mas-info')) reemplazo.querySelector('.item-mas-info').open=true;
           fila.replaceWith(reemplazo);
           bindEventos(reemplazo);
           if(teniaFoco) reemplazo.querySelector('input')?.focus({preventScroll:true});
@@ -112,14 +131,15 @@ function renderItem(item) {
   const etiquetas = { pendiente:'Pendiente', aportado:esCampo?'Guardado, pendiente de revisión':'Subido, pendiente de revisión', rechazado:'Debes corregirlo', validado:'Validado por Debify' };
   const titulo = `<label for="campo-${item.id}" id="titulo-${item.id}" class="item-titulo">${escapeHtml(item.etiqueta)}</label> <span class="item-opcional">${item.obligatorio?'Obligatorio':'Opcional'}</span>`;
   const valor = esCampo && r ? r.valor_texto || '' : '';
+  const ayuda = ayudaRequisito(item);
   return `<div class="item" id="item-${item.id}" data-resultado="${escapeHtml(JSON.stringify([estado,valor,r?.archivo_nombre,r?.updated_at,r?.motivo_rechazo]))}">
     <div class="item-cabecera"><div>${titulo}</div><span class="estado-pill ${estado}">${etiquetas[estado]}</span></div>
-    <div class="item-ayuda" id="ayuda-${item.id}">${item.ayuda ? linkificar(item.ayuda) : esCampo ? 'Escribe el dato que se indica arriba.' : 'Elige un PDF o una foto legible del documento que se pide.'}</div>
+    ${ayuda ? `<details class="item-mas-info"><summary aria-label="Más info: ${escapeHtml(item.etiqueta)}">Más info</summary><div class="item-ayuda" id="ayuda-${item.id}">${ayuda}</div></details>` : ''}
     ${estado==='rechazado' ? `<div class="motivo-rechazo"><strong>Qué debes corregir:</strong> ${escapeHtml(r.motivo_rechazo || 'Aporta de nuevo este requisito.')}</div>` : ''}
     <div class="item-cuerpo">
-      ${esCampo ? `<div class="fila-input"><input id="campo-${item.id}" type="text" aria-describedby="ayuda-${item.id}" data-item-id="${item.id}" data-valor-guardado="${escapeHtml(valor)}" class="input-campo" value="${escapeHtml(valor)}" placeholder="Escribe tu respuesta" />
+      ${esCampo ? `<div class="fila-input"><input id="campo-${item.id}" type="text" ${ayuda ? `aria-describedby="ayuda-${item.id}"` : ''} data-item-id="${item.id}" data-valor-guardado="${escapeHtml(valor)}" class="input-campo" value="${escapeHtml(valor)}" placeholder="Escribe tu respuesta" />
         <button class="doc-guardar" type="button">Guardar</button></div><small>También se guarda al salir del campo.</small>` :
-        `<input id="campo-${item.id}" type="file" data-item-id="${item.id}" class="input-archivo" aria-describedby="ayuda-${item.id} formato-${item.id}" accept=".pdf,.jpg,.jpeg,.png" />
+        `<input id="campo-${item.id}" type="file" data-item-id="${item.id}" class="input-archivo" aria-describedby="formato-${item.id}${ayuda ? ` ayuda-${item.id}` : ''}" accept=".pdf,.jpg,.jpeg,.png" />
         <label class="doc-elegir" for="campo-${item.id}" aria-hidden="true">${aportado ? 'Sustituir archivo' : 'Elegir archivo'}</label>
         <div class="doc-formato" id="formato-${item.id}">PDF, JPG o PNG · Máximo 20 MB ${aportado ? '· Elige otro archivo solo si quieres sustituirlo.' : ''}</div>
         ${aportado && r?.archivo_nombre ? `<div class="archivo-actual">Archivo recibido: ${escapeHtml(r.archivo_nombre)}</div>` : ''}`}
