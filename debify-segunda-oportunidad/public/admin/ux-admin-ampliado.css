@@ -1,0 +1,24 @@
+.ficha-domicilio{margin-top:.75rem}
+@media(max-width:720px){
+.layout .view{min-width:0;max-width:100%}
+#view-empleados>.tabla,#view-impagados>.tabla{display:block;background:transparent;box-shadow:none;overflow:visible}
+#view-empleados .tabla thead,#view-impagados .tabla thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#view-empleados .tabla tbody,#view-impagados .tabla tbody,#view-empleados .tabla tr,#view-impagados .tabla tr{display:block}
+#view-empleados .tabla tr,#view-impagados .tabla tr{background:white;border:1px solid #dee5ee;border-radius:.75rem;margin:.8rem 0;padding:.35rem .65rem}
+#view-empleados .tabla td,#view-impagados .tabla td{display:grid;grid-template-columns:minmax(5.3rem,1fr) minmax(0,2fr);gap:.4rem;padding:.52rem .28rem;overflow-wrap:anywhere;align-items:center}
+#view-empleados .tabla td::before,#view-impagados .tabla td::before{content:attr(data-columna);font-size:.75rem;color:#3b5270;font-weight:700}
+#view-empleados .tabla td:last-child,#view-impagados .tabla td:last-child{border-bottom:0;grid-template-columns:1fr}
+#view-empleados .tabla td select{width:100%;min-width:0;min-height:40px;font:inherit}
+#view-empleados .tabla button,#view-impagados .tabla button{min-height:40px;margin:.15rem 0}
+#view-config .bloque-config{padding:1rem}
+#view-config .bloque-config-header{display:grid;gap:.45rem}
+#view-config .bloque-config-header input{width:100%;min-width:0;border-color:var(--borde)}
+#view-config .bloque-config-header>div{display:flex;flex-wrap:wrap;gap:.45rem}
+#view-config .item-config-row{grid-template-columns:repeat(2,minmax(0,1fr));gap:.35rem .5rem;padding:.7rem 0}
+#view-config .item-config-row input[type=text],#view-config .item-config-row select{width:100%;min-width:0;min-height:39px}
+#view-config .item-config-row label{justify-content:start}
+#view-config .btn-del-item{justify-self:end;min-height:36px}
+#view-detalle .bloque-card-header{align-items:start;gap:.55rem;flex-wrap:wrap}
+#view-detalle .campos-fila label{min-width:min(160px,100%)}
+}
+@media(max-width:720px){#view-config .bloque-config-header{grid-template-columns:minmax(0,1fr);justify-content:stretch}#view-config .item-config-row .item-obligatorio{width:1.1rem;height:1.1rem}#view-config .btn-del-item{min-width:40px}}

@@ -221,14 +221,14 @@ async function cargarEmpleados() {
   tbody.innerHTML = empleados
     .map(
       (e) => `<tr>
-        <td>${escapeHtml(e.nombre)}</td>
-        <td>${escapeHtml(e.email)}</td>
-        <td><select class="emp-rol" data-id="${e.id}">${Object.entries(roles)
+        <td data-columna="Nombre">${escapeHtml(e.nombre)}</td>
+        <td data-columna="Email">${escapeHtml(e.email)}</td>
+        <td data-columna="Rol"><select class="emp-rol" data-id="${e.id}">${Object.entries(roles)
           .map(([k, v]) => `<option value="${k}" ${k === e.rol ? 'selected' : ''}>${escapeHtml(v)}</option>`)
           .join('')}</select></td>
-        <td>${e.activo ? (e.debe_cambiar ? 'Activa · pendiente de cambiar contraseña' : 'Activa') : '<span style="color:#b3261e">Desactivada</span>'}</td>
-        <td>${e.last_login_at ? fmtFechaHora(e.last_login_at) : '—'}</td>
-        <td><div style="display:flex; flex-wrap:wrap; gap:.3rem">
+        <td data-columna="Estado">${e.activo ? (e.debe_cambiar ? 'Activa · pendiente de cambiar contraseña' : 'Activa') : '<span style="color:#b3261e">Desactivada</span>'}</td>
+        <td data-columna="Último acceso">${e.last_login_at ? fmtFechaHora(e.last_login_at) : '—'}</td>
+        <td data-columna="Acciones"><div style="display:flex; flex-wrap:wrap; gap:.3rem">
           ${e.activo && e.debe_cambiar && !e.last_login_at ? `<button class="btn-secondary emp-invitar" data-id="${e.id}">Enviar invitación</button>` : ''}
           <button class="btn-secondary emp-reset" data-id="${e.id}">Restablecer contraseña</button>
           <button class="${e.activo ? 'btn-danger' : 'btn-secondary'} emp-activo" data-id="${e.id}" data-activo="${e.activo ? 0 : 1}">${e.activo ? 'Desactivar' : 'Reactivar'}</button>
@@ -575,12 +575,12 @@ async function cargarImpagados() {
     .map(
       (imp) => `
     <tr data-id="${imp.id}">
-      <td>${escapeHtml(imp.cliente_nombre)}</td>
-      <td>${Number(imp.importe).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €</td>
-      <td>${escapeHtml(imp.concepto || '—')}</td>
-      <td>${fmtFecha(imp.fecha_impago)}</td>
-      <td>${etiquetaNivelAviso(imp)}</td>
-      <td>
+      <td data-columna="Cliente">${escapeHtml(imp.cliente_nombre)}</td>
+      <td data-columna="Importe">${Number(imp.importe).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €</td>
+      <td data-columna="Concepto">${escapeHtml(imp.concepto || '—')}</td>
+      <td data-columna="Fecha de impago">${fmtFecha(imp.fecha_impago)}</td>
+      <td data-columna="Estado y aviso">${etiquetaNivelAviso(imp)}</td>
+      <td data-columna="Acciones">
         <button class="btn-secondary" data-id="${imp.expediente_id}" data-accion="ver">Ver expediente</button>
         ${imp.estado === 'pendiente' ? `<button class="btn-secondary" data-id="${imp.id}" data-accion="pagado">Marcar pagado</button>` : ''}
       </td>
@@ -625,7 +625,7 @@ function renderFichaCliente(id, expediente) {
         <label>Código en el panel de cobros<input type="text" id="ficha-codigo" placeholder="DEB… o CDEB…" value="${escapeHtml(expediente.codigo || '')}" /></label>
         <label>Deuda total aproximada (€)<input type="number" step="0.01" min="0" id="ficha-deuda" value="${expediente.deuda_total ?? ''}" /></label>
       </div>
-      <label>Domicilio<input type="text" id="ficha-domicilio" value="${escapeHtml(expediente.domicilio || '')}" /></label>
+      <div class="campos-fila ficha-domicilio"><label>Domicilio<input type="text" id="ficha-domicilio" value="${escapeHtml(expediente.domicilio || '')}" /></label></div>
     </div>
   `;
 }
@@ -1358,7 +1358,7 @@ function renderBloqueConfig(bloque) {
   return `
   <div class="bloque-config" data-bloque-id="${bloque.id}">
     <div class="bloque-config-header">
-      <input type="text" class="input-nombre-bloque" value="${escapeHtml(bloque.nombre)}" data-bloque-id="${bloque.id}" />
+      <input type="text" class="input-nombre-bloque" aria-label="Nombre del bloque" value="${escapeHtml(bloque.nombre)}" data-bloque-id="${bloque.id}" />
       <div>
         <button class="btn-secondary btn-add-item" data-bloque-id="${bloque.id}">+ item</button>
         <button class="btn-danger btn-del-bloque" data-bloque-id="${bloque.id}">Eliminar bloque</button>
@@ -1368,11 +1368,11 @@ function renderBloqueConfig(bloque) {
       .map(
         (item) => `
       <div class="item-config-row" data-item-id="${item.id}">
-        <select class="item-tipo">
+        <select class="item-tipo" aria-label="Tipo de pregunta">
           <option value="documento" ${item.tipo === 'documento' ? 'selected' : ''}>Documento</option>
           <option value="campo" ${item.tipo === 'campo' ? 'selected' : ''}>Campo de texto</option>
         </select>
-        <input type="text" class="item-etiqueta" value="${escapeHtml(item.etiqueta)}" placeholder="Etiqueta" />
+        <input type="text" class="item-etiqueta" value="${escapeHtml(item.etiqueta)}" placeholder="Etiqueta" aria-label="Etiqueta de la pregunta" />
         <label><input type="checkbox" class="item-obligatorio" ${item.obligatorio ? 'checked' : ''}/> obligatorio</label>
         <button class="btn-danger btn-del-item" data-item-id="${item.id}" title="Eliminar">✕</button>
       </div>
