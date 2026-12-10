@@ -6,8 +6,10 @@ try { localStorage.removeItem('debify_admin_key'); } catch (e) {}
 // Los fragmentos no llegan al servidor. Quitamos el token de la barra
 // de direcciones inmediatamente y solo lo conservamos en memoria.
 const fragmento = new URLSearchParams(location.hash.slice(1));
-let TOKEN_RESTABLECER = fragmento.get('restablecer');
-const ES_ENLACE_RESTABLECER = fragmento.has('restablecer');
+const ES_ALTA = fragmento.has('activar');
+let TOKEN_RESTABLECER = ES_ALTA ? fragmento.get('activar') : fragmento.get('restablecer');
+const ES_ENLACE_RESTABLECER = ES_ALTA || fragmento.has('restablecer');
+if (ES_ALTA) document.querySelector('#restablecer-form h1').textContent='Activa tu cuenta de Debify';
 if (ES_ENLACE_RESTABLECER || new URLSearchParams(location.search).get('key')) {
   history.replaceState({}, '', location.pathname);
 }
@@ -226,10 +228,11 @@ async function cargarEmpleados() {
           .join('')}</select></td>
         <td>${e.activo ? (e.debe_cambiar ? 'Activa · pendiente de cambiar contraseña' : 'Activa') : '<span style="color:#b3261e">Desactivada</span>'}</td>
         <td>${e.last_login_at ? fmtFechaHora(e.last_login_at) : '—'}</td>
-        <td style="white-space:nowrap">
+        <td><div style="display:flex; flex-wrap:wrap; gap:.3rem">
+          ${e.activo && e.debe_cambiar && !e.last_login_at ? `<button class="btn-secondary emp-invitar" data-id="${e.id}">Enviar invitación</button>` : ''}
           <button class="btn-secondary emp-reset" data-id="${e.id}">Restablecer contraseña</button>
           <button class="${e.activo ? 'btn-danger' : 'btn-secondary'} emp-activo" data-id="${e.id}" data-activo="${e.activo ? 0 : 1}">${e.activo ? 'Desactivar' : 'Reactivar'}</button>
-        </td>
+        </div></td>
       </tr>`
     )
     .join('');
@@ -255,6 +258,16 @@ async function cargarEmpleados() {
       cargarEmpleados();
     })
   );
+  tbody.querySelectorAll('.emp-invitar').forEach((b)=>b.addEventListener('click',async()=>{
+    const destino=b.closest('tr').children[1].textContent;
+    if (!confirm(`¿Enviar el enlace de activación a ${destino}?`)) return;
+    b.disabled=true;
+    try {
+      const { invitacion } = await api(`/empleados/${b.dataset.id}/invitar`, { method:'POST', body:'{}' });
+      mostrarEstadoInvitacion(destino, invitacion, false);
+    } catch (err) { alert(err.message); }
+    finally { b.disabled=false; }
+  }));
   tbody.querySelectorAll('.emp-reset').forEach((b) =>
     b.addEventListener('click', async () => {
       if (!confirm('¿Generar una contraseña provisional nueva? La actual dejará de valer y se cerrarán sus sesiones.')) return;
@@ -283,17 +296,31 @@ function mostrarPasswordProvisional(pw) {
   document.getElementById('modal-ok').addEventListener('click', cerrarModal);
 }
 
+function mostrarEstadoInvitacion(destino, invitacion, creada) {
+  const mensajes = {
+    aceptado: 'El proveedor de correo ha aceptado el envío. Esto no confirma que haya llegado a la bandeja de entrada.',
+    enlace_vigente: 'Ya hay un enlace vigente. No se ha enviado otro correo. Pide a la persona que revise su bandeja y el correo no deseado.',
+    fallo: 'No se ha enviado el correo. Puedes volver a intentarlo con «Enviar invitación».',
+    no_configurado: 'El envío de invitaciones no está configurado.',
+    limite: 'No se ha enviado otro correo. Espera antes de volver a intentarlo.',
+    no_aplica: 'Esta cuenta ya no está pendiente de su primer acceso.',
+  };
+  abrirModal(`<h3>${creada ? 'Cuenta creada' : 'Invitación de equipo'}</h3><p>Destinatario: <b>${escapeHtml(destino)}</b></p><p role="status">${mensajes[invitacion.estado] || 'No he podido confirmar el estado del envío.'}</p>${invitacion.referencia ? `<p class="muted">Referencia del envío: ${escapeHtml(invitacion.referencia)}</p>` : ''}<div class="modal-acciones"><button class="btn-primary" id="modal-ok">Hecho</button></div>`);
+  document.getElementById('modal-ok').addEventListener('click', cerrarModal);
+}
+
 document.getElementById('btn-nuevo-empleado').addEventListener('click', async () => {
   const { roles } = await api('/empleados');
   abrirModal(`
-    <h3>Nueva cuenta de empleado</h3>
+    <h3>Invitar al panel de equipo</h3>
+    <p>Comprueba el email y el rol. Se enviará un enlace para que la persona elija su contraseña.</p>
     <form id="form-nuevo-empleado">
       <label>Nombre<input name="nombre" required /></label>
       <label>Email<input name="email" type="email" required /></label>
       <label>Rol<select name="rol">${Object.entries(roles).map(([k, v]) => `<option value="${k}">${escapeHtml(v)}</option>`).join('')}</select></label>
       <div class="modal-acciones">
         <button type="button" class="btn-secondary" id="modal-cancelar">Cancelar</button>
-        <button type="submit" class="btn-primary">Crear cuenta</button>
+        <button type="submit" class="btn-primary">Crear cuenta y enviar invitación</button>
       </div>
     </form>
   `);
@@ -301,15 +328,18 @@ document.getElementById('btn-nuevo-empleado').addEventListener('click', async ()
   document.getElementById('form-nuevo-empleado').addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
+    const boton=e.target.querySelector('[type=submit]');
+    boton.disabled=true;
     try {
-      const { passwordProvisional } = await api('/empleados', {
+      const { empleado, invitacion } = await api('/empleados', {
         method: 'POST',
         body: JSON.stringify({ nombre: fd.get('nombre'), email: fd.get('email'), rol: fd.get('rol') }),
       });
-      mostrarPasswordProvisional(passwordProvisional);
+      mostrarEstadoInvitacion(empleado.email, invitacion, true);
       cargarEmpleados();
     } catch (err) {
       alert(err.message);
+      boton.disabled=false;
     }
   });
 });
@@ -1436,4 +1466,4 @@ if (ES_ENLACE_RESTABLECER) {
   if (valido) document.getElementById('restablecer-nueva').focus();
 } else {
   intentarEntrar();
-}
+  }
