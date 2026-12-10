@@ -50,14 +50,27 @@ function verPasos(p) {
 }
 function verPendientes(p) {
   const d = p.documentacion;
-  return `${titulo('Pendientes','Distingue lo que te falta aportar de lo que ya está revisando Debify.')}
-    <article class="tarjeta">
-      <div class="cifras"><div class="cifra">Por aportar<b>${d.pendientes.length}</b></div><div class="cifra">Por corregir<b>${d.aCorregir.length}</b></div><div class="cifra">En revisión<b>${d.enRevision.length}</b></div></div>
-      <details ${d.pendientes.length ? 'open' : ''}><summary>Por aportar (${d.pendientes.length})</summary>${listado(d.pendientes)}</details>
-      <details ${d.aCorregir.length ? 'open' : ''}><summary>Por corregir (${d.aCorregir.length})</summary>${listado(d.aCorregir, (i) => i.motivo ? ' · Motivo: ' + esc(i.motivo) : '')}</details>
-      <details><summary>En revisión (${d.enRevision.length})</summary>${listado(d.enRevision)}</details>
-      <details><summary>Validados (${d.validados.length})</summary>${listado(d.validados, (i) => i.fecha ? ' · ' + fecha(i.fecha) : '')}</details>
-    </article>`;
+  const doc = enlaceDocumental(p);
+  const acciones = d.pendientes.length + d.aCorregir.length;
+  const instrucciones = acciones
+    ? (doc ? 'Abre Documental para corregir lo que te hemos devuelto o aportar lo que falta.' : 'Consulta la lista y contacta con Debify para continuar.')
+    : d.enRevision.length ? 'No tienes que aportar ni corregir nada ahora. Debify está revisando lo que enviaste.'
+    : 'No tienes requisitos obligatorios pendientes de aportar ni documentos devueltos.';
+  const grupo = (etiqueta, items, extra, abrir = false) => `<details ${abrir && items.length ? 'open' : ''}><summary>${etiqueta} <span>${items.length}</span></summary>${listado(items, extra)}</details>`;
+  return `${titulo('Pendientes','Separa lo que te toca hacer de lo que ya está revisando Debify.')}
+    <div class="portal-pendientes">
+      <article class="tarjeta pendiente-accion">
+        <h3>${acciones ? 'Te toca a ti' : 'No tienes tareas pendientes'}</h3>
+        <p class="muted">${instrucciones}</p>
+        ${acciones && doc ? `<a class="btn" href="${esc(doc)}">Ir a Documental <span aria-hidden="true">→</span></a>` : ''}
+        ${grupo('Por corregir', d.aCorregir, i => i.motivo ? ' · Motivo: ' + esc(i.motivo) : '', true)}
+        ${grupo('Por aportar', d.pendientes, null, !d.aCorregir.length)}
+      </article>
+      <article class="tarjeta pendiente-equipo"><h3>Lo que ya enviaste</h3><p class="muted">No hace falta volver a subir estos documentos.</p>
+        ${grupo('En revisión', d.enRevision)}
+        ${grupo('Validados', d.validados, i => i.fecha ? ' · ' + fecha(i.fecha) : '')}
+      </article>
+    </div>`;
 }
 function verPresupuesto(p) {
   const propuestas = p.propuestas || [];
