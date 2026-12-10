@@ -1,101 +1,196 @@
-// portal.js — área privada del cliente. Solo muestra los expedientes de la
-// sesión (cookie HttpOnly creada con el enlace de un solo uso).
-
 const H = { 'Content-Type': 'application/json', 'X-Requested-With': 'debify' };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const eur = (n) => (n == null || n === '' || Number.isNaN(Number(n)) ? '—' : Number(n).toLocaleString('es-ES', { style: 'currency', currency: 'EUR' }));
-const fecha = (iso) => (iso ? new Date(iso).toLocaleDateString('es-ES') : '');
+const eur = (n) => n == null || n === '' || !Number.isFinite(Number(n)) ? 'No disponible' : Number(n).toLocaleString('es-ES', { style:'currency', currency:'EUR' });
+const fecha = (iso) => !iso || !Number.isFinite(Date.parse(iso)) ? '' : new Date(iso).toLocaleDateString('es-ES');
+const porcentaje = (n) => Math.max(0, Math.min(100, Math.round(Number(n) || 0)));
+const $ = (id) => document.getElementById(id);
+let expedientes = [];
+let activo = 0;
+let seccion = 'pasos';
 
 function mostrar(id) {
-  ['pantalla-acceso', 'app'].forEach((x) => document.getElementById(x).classList.toggle('hidden', x !== id));
+  ['pantalla-acceso','pantalla-invitacion','app'].forEach((x) => $(x).classList.toggle('hidden', x !== id));
+}
+function mensajeAcceso(texto) {
+  $('acceso-msg').textContent = texto;
+  $('acceso-msg').classList.remove('hidden');
+}
+function enlaceDocumental(p) {
+  try {
+    const u = new URL(p.enlaceDocumentacion, location.origin);
+    if (u.pathname === '/cliente/' && u.searchParams.has('token')) return `/cliente/?${new URLSearchParams({ token: u.searchParams.get('token') })}`;
+  } catch {}
+  return '';
+}
+function listado(items, extra) {
+  if (!items.length) return '<p class="muted">No hay documentos en esta categoría.</p>';
+  return `<ul class="lista">${items.map((i) => `<li>${esc(i.etiqueta)}<small>${esc(i.bloque)}${extra ? extra(i) : ''}</small></li>`).join('')}</ul>`;
+}
+function titulo(t, intro) {
+  return `<header class="cab-seccion"><h2 tabindex="-1" id="titulo-seccion">${t}</h2><p class="muted">${intro}</p></header>`;
+}
+function barra(label, n, color = '') {
+  const v = porcentaje(n);
+  return `<div class="metrica"><span>${label}<b>${v}%</b></span><progress class="${color}" max="100" value="${v}" aria-label="${label}">${v}%</progress></div>`;
+}
+function verPasos(p) {
+  const d = p.documentacion;
+  const doc = enlaceDocumental(p);
+  return `${titulo('Próximos pasos y documental','Consulta qué toca ahora y sube los documentos de tu expediente.')}
+    <div class="grid-portal">
+      <article class="tarjeta"><h3>Qué toca ahora</h3>${p.proximosPasos.length ? `<ol class="pasos">${p.proximosPasos.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>` : '<p class="muted">Tu equipo aún no ha publicado los próximos pasos.</p>'}
+        ${doc ? `<a class="btn" href="${esc(doc)}">Abrir documental <span aria-hidden="true">→</span></a>` : ''}
+      </article>
+      <article class="tarjeta"><h3>Progreso de documentación</h3><div class="metricas">
+        ${barra('Aportada por ti', d.porcentajeAportado)}${barra('Validada por el equipo', d.porcentajeValidado, 'verde')}</div>
+        <p class="muted">${Number(d.validadosObligatorios)} de ${Number(d.totalObligatorios)} puntos obligatorios validados.</p>
+      </article>
+    </div>`;
+}
+function verPendientes(p) {
+  const d = p.documentacion;
+  return `${titulo('Pendientes','Distingue lo que te falta aportar de lo que ya está revisando Debify.')}
+    <article class="tarjeta">
+      <div class="cifras"><div class="cifra">Por aportar<b>${d.pendientes.length}</b></div><div class="cifra">Por corregir<b>${d.aCorregir.length}</b></div><div class="cifra">En revisión<b>${d.enRevision.length}</b></div></div>
+      <details ${d.pendientes.length ? 'open' : ''}><summary>Por aportar (${d.pendientes.length})</summary>${listado(d.pendientes)}</details>
+      <details ${d.aCorregir.length ? 'open' : ''}><summary>Por corregir (${d.aCorregir.length})</summary>${listado(d.aCorregir, (i) => i.motivo ? ' · Motivo: ' + esc(i.motivo) : '')}</details>
+      <details><summary>En revisión (${d.enRevision.length})</summary>${listado(d.enRevision)}</details>
+      <details><summary>Validados (${d.validados.length})</summary>${listado(d.validados, (i) => i.fecha ? ' · ' + fecha(i.fecha) : '')}</details>
+    </article>`;
+}
+function verPresupuesto(p) {
+  const propuestas = p.propuestas || [];
+  return `${titulo('Presupuesto del proceso','Consulta el presupuesto y su estado.')}
+    <article class="tarjeta"><h3>Presupuesto firmado</h3><p class="muted">No hay una copia firmada disponible en este portal. Si la necesitas, contacta con tu equipo de Debify.</p></article>
+    ${propuestas.length ? `<article class="tarjeta seccion"><h3>Aceptaciones registradas en Debify</h3><p class="muted">Estas copias muestran la aceptación online; no sustituyen el documento firmado.</p>
+      <ul class="lista">${propuestas.map((v) => `<li><span class="estado-presupuesto">Aceptación online</span> ${fecha(v.aceptada_at)} <button type="button" class="btn-sec abrir-presupuesto" data-propuesta="${Number(v.id)}">Ver copia de la aceptación</button><div class="detalle-presupuesto" aria-live="polite"></div></li>`).join('')}</ul></article>` : ''}`;
+}
+function verEstado(p) {
+  const pg = p.pagos;
+  const pagado = pg?.pagado != null && pg.pagado !== '' ? Number(pg.pagado) : NaN;
+  const pendiente = pg?.pendiente != null && pg.pendiente !== '' ? Number(pg.pendiente) : NaN;
+  const graficoPago = Number.isFinite(pagado) && Number.isFinite(pendiente) && pagado >= 0 && pendiente >= 0 && pagado + pendiente > 0;
+  return `${titulo('Estado del proceso y pagos','Consulta la fase de tu expediente y el último resumen de pagos disponible.')}
+    <div class="grid-portal"><article class="tarjeta"><h3>Fase actual</h3><p><span class="fase">${esc(p.fase.label)}</span></p>
+      <p class="muted">${p.fase.actualizado ? `Última sincronización de la fase: ${fecha(p.fase.actualizado)}.` : 'Fase registrada en tu expediente de Debify.'}</p>
+      </article><article class="tarjeta"><h3>Resumen de pagos</h3>${pg ? `<div class="cifras"><div class="cifra">Pagado<b>${eur(pg.pagado)}</b></div><div class="cifra">Pendiente<b>${eur(pg.pendiente)}</b></div><div class="cifra">Total de honorarios<b>${eur(pg.total)}</b></div></div>
+      ${graficoPago ? barra('Proporción pagada', 100 * pagado / (pagado + pendiente), 'verde') : ''}
+      ${pg.proximaCuota ? `<p>Próxima cuota: <b>${esc(pg.proximaCuota)}</b></p>` : ''}
+      <p class="muted">${pg.actualizado ? `Última sincronización: ${fecha(pg.actualizado)}.` : 'Sin fecha de sincronización disponible.'}</p>` : '<p class="muted">Todavía no hay datos de pagos disponibles para este expediente.</p>'}</article></div>`;
+}
+const vistas = { presupuesto:verPresupuesto, pasos:verPasos, pendientes:verPendientes, estado:verEstado };
+
+function render() {
+  const p = expedientes[activo];
+  const menu = $('menu-panel');
+  menu.classList.toggle('hidden', !p);
+  if (!p) {
+    $('perfiles').innerHTML = '<div class="tarjeta"><h1>No hay expedientes disponibles</h1><p>Si esperabas ver uno aquí, contacta con tu equipo de Debify.</p></div>';
+    return;
+  }
+  for (const b of menu.querySelectorAll('button')) {
+    if (b.dataset.seccion === seccion) b.setAttribute('aria-current','page');
+    else b.removeAttribute('aria-current');
+  }
+  const valor = porcentaje(p.documentacion.porcentajeValidado);
+  $('perfiles').innerHTML = `<header class="hero"><div><p class="eyebrow">Mi expediente${p.expediente.codigo ? ` · ${esc(p.expediente.codigo)}` : ''}</p>
+    <h1>${esc(p.expediente.nombre)}</h1><p>${p.expediente.alta ? `Alta: ${fecha(p.expediente.alta)}` : 'Debify'}</p>
+    <span class="fase">Fase: ${esc(p.fase.label)}</span></div>
+    <div class="anillo" style="--avance:${valor}%" role="img" aria-label="${valor}% de documentación validada"><div aria-hidden="true"><b>${valor}%</b><small>validado</small></div></div></header>
+    <section class="seccion" aria-labelledby="titulo-seccion">${vistas[seccion](p)}</section>`;
 }
 
 async function cargar() {
-  const res = await fetch('/api/portal/yo', { credentials: 'same-origin' });
-  if (res.status === 401) {
+  try {
+    const res = await fetch('/api/portal/yo', { credentials:'same-origin', cache:'no-store' });
+    if (res.status === 401) {
+      mostrar('pantalla-acceso');
+      if (new URLSearchParams(location.search).get('error') === 'enlace') mensajeAcceso('Ese enlace ya se usó o ha caducado. Pide uno nuevo.');
+      return;
+    }
+    if (!res.ok) throw new Error();
+    ({ expedientes } = await res.json());
+    const selector = $('expediente-activo');
+    expedientes.forEach((p, i) => {
+      const option = document.createElement('option');
+      option.value = String(i);
+      option.textContent = [p.expediente.codigo, p.expediente.nombre].filter(Boolean).join(' · ');
+      selector.append(option);
+    });
+    $('selector-etiqueta').classList.toggle('hidden', expedientes.length <= 1);
+    history.replaceState({}, '', '/portal/');
+    mostrar('app');
+    render();
+  } catch {
     mostrar('pantalla-acceso');
-    if (new URLSearchParams(location.search).get('error') === 'enlace') {
-      const m = document.getElementById('acceso-msg');
-      m.textContent = 'Ese enlace ya se usó o ha caducado. Pide uno nuevo.';
-      m.classList.remove('hidden');
-    }
-    return;
+    mensajeAcceso('No hemos podido cargar el portal. Vuelve a intentarlo en unos minutos.');
   }
-  const { expedientes } = await res.json();
-  history.replaceState({}, '', '/portal/');
-  mostrar('app');
-  document.getElementById('perfiles').innerHTML = expedientes.length
-    ? expedientes.map(tarjeta).join('')
-    : '<div class="resumen-card"><p>No encontramos ningún expediente asociado. Escríbenos y lo revisamos.</p></div>';
 }
-
-function lista(items, extra) {
-  if (!items.length) return '<p class="muted">Nada por aquí.</p>';
-  return `<ul class="lista">${items
-    .map((i) => `<li>${esc(i.etiqueta)}<small>${esc(i.bloque)}${extra ? extra(i) : ''}</small></li>`)
-    .join('')}</ul>`;
-}
-
-function tarjeta(p) {
-  const d = p.documentacion;
-  const pg = p.pagos;
-  return `
-  <div class="resumen-card">
-    <h1>${esc(p.expediente.nombre)}</h1>
-    <p class="muted">${p.expediente.codigo ? 'Expediente ' + esc(p.expediente.codigo) + ' · ' : ''}alta ${fecha(p.expediente.alta)}</p>
-    <p>Fase actual: <span class="fase">${esc(p.fase.label)}</span></p>
-  </div>
-
-  <div class="resumen-card">
-    <h2 style="margin-top:0">Próximos pasos</h2>
-    <ol class="pasos">${p.proximosPasos.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>
-    ${d.pendientes.length || d.aCorregir.length ? `<a class="btn-sec" href="${esc(p.enlaceDocumentacion)}">Ir a subir documentación →</a>` : ''}
-  </div>
-
-  <div class="resumen-card">
-    <h2 style="margin-top:0">Documentación</h2>
-    <div class="barras">
-      <div><div class="etq"><span>Validada por el equipo</span><b>${d.porcentajeValidado}%</b></div><div class="barra val"><div style="width:${d.porcentajeValidado}%"></div></div></div>
-      <div><div class="etq"><span>Aportada por ti</span><b>${d.porcentajeAportado}%</b></div><div class="barra apo"><div style="width:${d.porcentajeAportado}%"></div></div></div>
-    </div>
-    <p class="muted">${d.validadosObligatorios} de ${d.totalObligatorios} puntos obligatorios validados · ${d.aportados} aportados.</p>
-    ${d.aCorregir.length ? `<h3 class="rojo">A corregir (${d.aCorregir.length})</h3>${lista(d.aCorregir, (i) => (i.motivo ? ' · Motivo: ' + esc(i.motivo) : ''))}` : ''}
-    <details ${d.pendientes.length && d.pendientes.length <= 8 ? 'open' : ''}><summary>Pendientes (${d.pendientes.length})</summary>${lista(d.pendientes)}</details>
-    <details><summary>En revisión (${d.enRevision.length})</summary>${lista(d.enRevision)}</details>
-    <details><summary>Validados (${d.validados.length})</summary>${lista(d.validados, (i) => ' · ' + fecha(i.fecha))}</details>
-  </div>
-
-  <div class="resumen-card">
-    <h2 style="margin-top:0">Pagos</h2>
-    ${
-      pg
-        ? `<div class="cifras">
-            <div class="cifra">Pagado<b>${eur(pg.pagado)}</b></div>
-            <div class="cifra">Pendiente<b class="${Number(pg.pendiente) > 0 ? 'rojo' : ''}">${eur(pg.pendiente)}</b></div>
-            ${pg.total != null ? `<div class="cifra">Total honorarios<b>${eur(pg.total)}</b></div>` : ''}
-            ${pg.proximaCuota ? `<div class="cifra">Próxima cuota<b style="font-size:1rem">${esc(pg.proximaCuota)}</b></div>` : ''}
-          </div>
-          <p class="muted" style="font-size:.85rem">Datos actualizados el ${fecha(pg.actualizado)}. Si ves algo que no cuadra, escríbenos.</p>`
-        : '<p class="muted">Todavía no tenemos tu resumen de pagos disponible aquí. Si tienes dudas, escríbenos.</p>'
-    }
-  </div>`;
-}
-
-document.getElementById('form-acceso').addEventListener('submit', async (e) => {
+$('expediente-activo').addEventListener('change', (e) => { activo = Number(e.target.value); render(); });
+$('menu-panel').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-seccion]');
+  if (b && Object.hasOwn(vistas,b.dataset.seccion)) { seccion = b.dataset.seccion; render(); }
+});
+$('perfiles').addEventListener('click', async (e) => {
+  const boton = e.target.closest('.abrir-presupuesto');
+  if (!boton) return;
+  const detalle = boton.parentElement.querySelector('.detalle-presupuesto');
+  boton.disabled = true;
+  try {
+    const res = await fetch(`/api/portal/presupuesto/${Number(expedientes[activo].expediente.id)}/${Number(boton.dataset.propuesta)}`, {cache:'no-store'});
+    if (!res.ok) throw new Error();
+    const { propuesta } = await res.json();
+    const info = document.createElement('p');
+    info.textContent = `Aceptado online por ${propuesta.aceptada_nombre || 'el cliente'} el ${fecha(propuesta.aceptada_at)}.`;
+    const texto = document.createElement('pre');
+    texto.className = 'texto-presupuesto';
+    texto.textContent = propuesta.texto;
+    detalle.replaceChildren(info,texto);
+  } catch { detalle.textContent = 'No se ha podido abrir esta copia. Vuelve a intentarlo.'; }
+  finally { boton.disabled = false; }
+});
+$('form-acceso').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const m = document.getElementById('acceso-msg');
-  const res = await fetch('/api/portal/acceso', {
-    method: 'POST', headers: H, credentials: 'same-origin',
-    body: JSON.stringify({ email: document.getElementById('acceso-email').value.trim() }),
-  });
-  const data = await res.json().catch(() => ({}));
-  m.textContent = data.mensaje || data.error || 'No se ha podido enviar. Inténtalo más tarde.';
-  m.classList.remove('hidden');
+  const boton = e.currentTarget.querySelector('button');
+  boton.disabled = true;
+  try {
+    const res = await fetch('/api/portal/acceso', { method:'POST', headers:H, credentials:'same-origin', body:JSON.stringify({ email:$('acceso-email').value.trim() }) });
+    const data = await res.json().catch(() => ({}));
+    mensajeAcceso(data.mensaje || data.error || 'No se ha podido enviar. Inténtalo más tarde.');
+  } catch { mensajeAcceso('No se ha podido enviar. Inténtalo más tarde.'); }
+  finally { boton.disabled = false; }
 });
-
-document.getElementById('btn-salir').addEventListener('click', async () => {
-  await fetch('/api/portal/salir', { method: 'POST', headers: H, credentials: 'same-origin', body: '{}' });
-  location.href = '/portal/';
+$('btn-salir').addEventListener('click', async () => {
+  const res = await fetch('/api/portal/salir', { method:'POST', headers:H, credentials:'same-origin', body:'{}' });
+  if (res.ok) location.href = '/portal/';
 });
-
-cargar();
+function prepararInvitacion() {
+  const invitacion = new URLSearchParams(location.hash.slice(1)).get('invitacion');
+  if (!invitacion) return false;
+  history.replaceState({}, '', '/portal/');
+  mostrar('pantalla-invitacion');
+  const entrada = $('btn-invitacion');
+  entrada.disabled = false;
+  entrada.textContent = 'Entrar en mi expediente';
+  entrada.onclick = async (e) => {
+    const boton = e.currentTarget;
+    boton.disabled = true;
+    try {
+      const r = await fetch('/api/portal/invitacion', { method:'POST', headers:H,
+        credentials:'same-origin', body:JSON.stringify({token:invitacion}) });
+      if (r.ok) return await cargar();
+      if (r.status === 404) {
+        mostrar('pantalla-acceso');
+        mensajeAcceso('Ese enlace ya se usó, ha caducado o no es válido. Pide uno nuevo.');
+        return;
+      }
+      throw new Error();
+    } catch {
+      boton.disabled = false;
+      boton.textContent = 'Volver a intentar';
+    }
+  };
+  return true;
+}
+window.addEventListener('hashchange', prepararInvitacion);
+if (!prepararInvitacion()) cargar();
