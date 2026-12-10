@@ -411,6 +411,7 @@ async function cargarExpedientes() {
   const selector = document.getElementById('exp-fase');
   const resumen = document.getElementById('resumen-expedientes');
   const recuento = document.getElementById('exp-recuento');
+  const limpiar = document.getElementById('exp-limpiar');
   const fasePrev = selector.value;
   recuento.textContent = 'Cargando expedientes…';
   let expedientes, fases;
@@ -425,24 +426,25 @@ async function cargarExpedientes() {
   const normalizar = (v) => String(v ?? '').toLocaleLowerCase('es').normalize('NFD').replace(/\p{Diacritic}/gu,'');
   const pintar = () => {
     const q = normalizar(buscar.value.trim());
+    limpiar.disabled = !(buscar.value || selector.value);
     const filas = expedientes.filter(e => (!selector.value || e.fase===selector.value) && [e.nombre,e.email,e.codigo].some(d=>normalizar(d).includes(q)));
     recuento.textContent = `${filas.length} de ${expedientes.length} expedientes`;
     vacio.classList.toggle('hidden', filas.length>0);
     vacio.textContent = expedientes.length ? 'No hay expedientes con estos filtros.' : 'Todavía no hay expedientes.';
+    tbody.closest('table').classList.toggle('hidden',filas.length===0);
     tbody.innerHTML = filas.map(exp => `
       <tr data-id="${exp.id}" class="fila-expediente">
-        <td data-label="Cliente"><strong>${escapeHtml(exp.nombre)}</strong>${exp.codigo ? `<small>${escapeHtml(exp.codigo)}</small>` : ''}</td>
-        <td data-label="Email">${escapeHtml(exp.email)}</td>
-        <td data-label="Abogado">${escapeHtml(exp.abogado || 'Sin asignar')}</td>
-        <td data-label="Fase"><span class="exp-fase-chip exp-${tonos[exp.fase] || 'doc'}">${escapeHtml(etiquetaFase(exp.fase,fases))}</span></td>
-        <td data-label="Alta">${fmtFecha(exp.created_at)}</td>
-        <td><button class="btn-secondary" data-id="${exp.id}" data-origen="expedientes" aria-label="Ver expediente de ${escapeHtml(exp.nombre)}">Ver</button></td>
+        <td data-label="Cliente"><div class="exp-identidad"><strong>${escapeHtml(exp.nombre)}</strong><small>${exp.codigo ? `<b class="exp-codigo">${escapeHtml(exp.codigo)}</b>` : ''}<span>${escapeHtml(exp.email)}</span></small></div></td>
+        <td data-label="Fase actual"><span class="exp-fase-chip exp-${tonos[exp.fase] || 'doc'}">${escapeHtml(etiquetaFase(exp.fase,fases))}</span></td>
+        <td data-label="Abogado y alta"><div>${escapeHtml(exp.abogado || 'Sin asignar')}<small>Alta: ${fmtFecha(exp.created_at)}</small></div></td>
+        <td><button class="btn-secondary" type="button" data-id="${exp.id}" data-origen="expedientes" aria-label="Ver expediente de ${escapeHtml(exp.nombre)}">Abrir ficha <span aria-hidden="true">›</span></button></td>
       </tr>`).join('');
   };
   tbody.onclick = (e) => {
     const id = e.target.closest('tr[data-id]')?.dataset.id;
     if (id) abrirDetalle(Number(id), 'expedientes');
   };
+  limpiar.onclick = () => { buscar.value=''; selector.value=''; pintar(); buscar.focus(); };
   buscar.oninput = pintar;
   selector.onchange = pintar;
   pintar();

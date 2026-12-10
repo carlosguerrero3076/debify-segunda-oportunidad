@@ -12,3 +12,37 @@
 @media(max-width:540px){.exp-hero{padding:1.3rem;align-items:flex-start;flex-direction:column}.exp-resumen{gap:.42rem}.exp-tarjeta{padding:.66rem;min-height:94px}.exp-tarjeta span{font-size:.72rem}.exp-filtros{grid-template-columns:1fr}.layout>main{min-width:0;padding:.9rem}.sidebar-nav{min-width:0}.sidebar .nav-btn{overflow-wrap:anywhere}}
 #view-expedientes .tabla td:last-child{width:1%;overflow-wrap:normal}#view-expedientes .tabla .btn-secondary{padding:.5rem .82rem;min-width:3.1rem;white-space:nowrap}
 @media(max-width:540px){.layout:has(#view-expedientes:not(.hidden)) .sidebar{display:block;padding:.85rem .9rem}.layout:has(#view-expedientes:not(.hidden)) .sidebar-nav{display:flex;gap:.55rem;flex-wrap:wrap;margin-top:.55rem}.layout:has(#view-expedientes:not(.hidden)) .sidebar-seccion{flex-wrap:wrap;gap:.25rem}.layout:has(#view-expedientes:not(.hidden)) .sidebar-seccion-final{width:100%;margin-top:0}.layout:has(#view-expedientes:not(.hidden)) .sidebar .nav-btn{width:auto;min-height:36px;padding:.36rem .48rem;font-size:.78rem}.layout:has(#view-expedientes:not(.hidden)) .sidebar .sesion-usuario{display:flex;flex-direction:row;align-items:center;flex-wrap:wrap;gap:.45rem;margin:.16rem .48rem 0;font-size:.76rem}.layout:has(#view-expedientes:not(.hidden)) .sidebar .sesion-usuario #sesion-rol{display:none}.layout:has(#view-expedientes:not(.hidden)) .sidebar-seccion:has(.nav-btn-disabled){display:none}}
+
+/* Expedientes: menos columnas, fase legible y lista más arriba. */
+.layout>main:has(#view-expedientes:not(.hidden)){max-width:1400px;min-width:0}
+#view-expedientes{gap:.85rem}
+#view-expedientes .exp-hero{min-height:0;padding:1.2rem 1.45rem;border-radius:16px}
+#view-expedientes .exp-hero h2{font-size:clamp(1.7rem,3vw,2.2rem)}
+#view-expedientes .exp-hero .exp-kicker{margin-bottom:.3rem}
+#view-expedientes .exp-tarjeta{min-height:0;padding:.68rem .85rem;gap:.34rem}
+#view-expedientes .exp-tarjeta strong{font-size:1.45rem}
+#view-expedientes .exp-filtros{grid-template-columns:minmax(0,2fr) minmax(10rem,1fr) auto;align-items:end}
+#exp-limpiar{min-height:42px;white-space:nowrap}
+#exp-limpiar:disabled{opacity:.5;cursor:default}
+#view-expedientes .exp-tabla{table-layout:fixed;width:100%}
+#view-expedientes .exp-tabla th:nth-child(1){width:37%}#view-expedientes .exp-tabla th:nth-child(2){width:25%}#view-expedientes .exp-tabla th:nth-child(3){width:22%}#view-expedientes .exp-tabla th:nth-child(4){width:16%}
+#view-expedientes .exp-tabla td:last-child{width:auto}#view-expedientes .exp-tabla td{vertical-align:middle}
+#view-expedientes .exp-tabla td .exp-fase-chip{display:inline-block;max-width:100%;white-space:normal;word-break:normal;overflow-wrap:normal;line-height:1.32}
+#view-expedientes .exp-tabla .exp-identidad strong{font-size:.98rem}
+#view-expedientes .exp-tabla .exp-identidad small{display:flex;align-items:baseline;flex-wrap:wrap;gap:.15rem .48rem;color:#425c80}
+.exp-codigo{background:#eef3fb;color:#2f4f79;border-radius:.3rem;padding:.07rem .28rem;white-space:nowrap;font-variant-numeric:tabular-nums}
+#view-expedientes .exp-tabla .btn-secondary{max-width:100%;min-width:0;min-height:40px;padding:.42rem .52rem;font-size:.8rem}
+#view-expedientes .exp-tabla tr:hover td{background:#f5f8ff}
+#view-expedientes .exp-tabla.hidden{display:none}
+@media(max-width:920px){
+ #view-expedientes .exp-tabla,#view-expedientes .exp-tabla tbody,#view-expedientes .exp-tabla tr{display:block}
+ #view-expedientes .exp-tabla thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ #view-expedientes .exp-tabla tr{padding:.72rem 1rem;border-block-start:1px solid #e4eaf3;cursor:default}
+ #view-expedientes .exp-tabla td{display:grid;grid-template-columns:minmax(0,7.25rem) minmax(0,1fr);gap:.38rem;padding:.23rem 0;border:0}
+ #view-expedientes .exp-tabla td[data-label]::before{content:attr(data-label);color:#456083;font-size:.76rem;font-weight:650}
+ #view-expedientes .exp-tabla td:first-child{display:block} #view-expedientes .exp-tabla td:first-child::before{content:none}
+ #view-expedientes .exp-tabla td:last-child{display:block;padding-top:.35rem}
+ #view-expedientes .exp-tabla .exp-fase-chip{justify-self:start}
+ #view-expedientes .exp-tabla tr:hover td{background:transparent}
+}
+@media(max-width:620px){#view-expedientes .exp-filtros{grid-template-columns:1fr;padding:.8rem .85rem .15rem;gap:.55rem}#exp-limpiar{justify-self:start}#view-expedientes .exp-hero{padding:1rem}#view-expedientes .exp-tarjeta{padding:.5rem}.exp-kicker{letter-spacing:.08em}}

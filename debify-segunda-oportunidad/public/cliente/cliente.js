@@ -36,8 +36,56 @@ function textoAyuda(str) {
     return enlaceAyuda(url,'Abrir el enlace indicado')+escapeHtml(texto.slice(url.length));
   }).join('');
 }
+// El checklist sigue siendo editable. Estas ayudas no cambian qué datos se solicitan.
+const instruccionesDocumental = [
+  [/^nombre completo/, 'Escribe tu nombre y apellidos tal como aparecen en tu documento de identidad.', 'Para identificar a la persona a la que corresponde el expediente.'],
+  [/^dni \/ nie/, 'Escribe el número de DNI o NIE tal como aparece en tu documento.', 'Para que tus datos coincidan con los del expediente.'],
+  [/^dni$/, 'Sube una copia legible de ambas caras del documento.', 'Para comprobar tu identidad.'],
+  [/^número de teléfono/, 'Indica el número en el que podemos localizarte. Incluye el prefijo internacional si corresponde.', 'Para poder contactarte si falta algo o tenemos que aclarar un dato.'],
+  [/^nacionalidad/, 'Indica tu nacionalidad tal como aparece en tu documentación.', 'Para preparar tus datos de identificación.'],
+  [/^ciudad de nacimiento/, 'Indica la localidad en la que naciste. Si es fuera de España, añade el país.', 'Para completar tus datos de identificación.'],
+  [/^certificado de nacimiento/, 'Sube el certificado de nacimiento que tienes disponible.', 'Para comprobar tus datos de nacimiento.', 'Solicítalo al Registro Civil desde la sede del Ministerio de Justicia.'],
+  [/^certificado de antecedentes/, 'Sube el certificado de antecedentes penales vigente.', 'Para que el equipo jurídico pueda comprobar los requisitos del expediente.', 'Solicítalo desde la sede del Ministerio de Justicia.'],
+  [/^estado civil/, 'Indica tu estado civil actual.', 'Para preparar la información sobre tu situación familiar.'],
+  [/^certificado de matrimonio/, 'Si este requisito se aplica a tu caso, sube el certificado de matrimonio.', 'Para acreditar tu situación familiar cuando corresponda.', 'Puedes solicitarlo al Registro Civil desde la sede del Ministerio de Justicia.'],
+  [/hijos o personas dependientes/, 'Indica si tienes personas a tu cargo y cuántas. Si no tienes, escribe «No».', 'Para entender las cargas de tu hogar.'],
+  [/^domicilio actual/, 'Escribe la dirección en la que vives actualmente.', 'Para que conste tu domicilio actual en el expediente.'],
+  [/^provincia/, 'Indica la provincia de tu domicilio actual.', 'Para situar tu domicilio en el expediente.'],
+  [/^certificado de empadronamiento/, 'Sube el certificado de empadronamiento de tu domicilio actual.', 'Para acreditar dónde resides.'],
+  [/cuenta.*bancaria.*titular|titularidad.*cuenta/, 'Indica si tienes cuentas. Si las tienes, escribe una por cada cuenta: entidad y si eres titular único o cotitular. Si no tienes, escribe «No tengo cuentas».', 'Para identificar las cuentas que deben cuadrar con tus certificados de saldo y movimientos.', 'Consulta el apartado de cuentas o titularidad en la app o web de tu banco. No incluyas claves, PIN ni números de tarjeta.'],
+  [/^certificado de saldo/, 'Sube el certificado de saldo de las cuentas que has indicado, aunque el saldo sea negativo.', 'Para acreditar el saldo de cada cuenta en la fecha del certificado.', 'Busca «Certificados» o «Documentos» en tu banca en línea o pídelo a la entidad.'],
+  [/^movimientos bancarios/, 'Sube los movimientos de los últimos 12 meses de cada una de las cuentas indicadas.', 'Para comprobar cómo han variado tus ingresos, gastos y saldos.', 'En tu banca en línea, elige la cuenta y el intervalo y descarga los extractos; si no aparecen, pídelos a tu entidad.'],
+  [/participaciones.*acciones.*depósitos/, 'Indica qué tienes: participaciones, acciones, depósitos o pensión de jubilación. Si ninguna opción aplica, escribe «Ninguno».', 'Para distinguir los activos que tienes de los ingresos que recibes y reflejar tu situación económica.', 'Puedes consultar los extractos de tu entidad o el certificado de tu pensión. Este campo es de texto: no pegues claves ni adjuntes documentación aquí.'],
+  [/^rentas de los/, 'Sube la declaración de la renta de cada ejercicio indicado, o el certificado de no presentación cuando corresponda.', 'Para comprobar los ingresos declarados de esos años.', 'Consulta tus declaraciones o certificados en la sede de la Agencia Tributaria.'],
+  [/^hechos de los que deriva/, 'Describe en tus propias palabras los hechos que te impidieron seguir pagando. Puedes indicar varios, en orden aproximado.', 'Para que el equipo entienda cómo se produjo tu situación de insolvencia.'],
+  [/^explicación detallada/, 'Explica para qué pediste los créditos, qué cambió y en qué situación estás ahora.', 'Para que el equipo jurídico pueda reconstruir lo ocurrido con los documentos del expediente.'],
+  [/^certificado de deudas con la seguridad social/, 'Sube el certificado sobre tus deudas con la Seguridad Social.', 'Para comprobar si hay deudas con esa administración.', 'Puedes solicitarlo en Importass.'],
+  [/^certificado de deudas con la agencia tributaria/, 'Sube el certificado sobre tus deudas con la Agencia Tributaria.', 'Para comprobar si hay deudas tributarias.', 'Busca los certificados tributarios en la sede de la Agencia Tributaria.'],
+  [/^certificado de riesgos cirbe/, 'Sube el informe de riesgos a tu nombre.', 'Para contrastar los riesgos que han declarado las entidades financieras con tus demás documentos.'],
+  [/^acreedores/, 'Indica a quién debes dinero. Escribe el nombre de cada acreedor por separado.', 'Para preparar la lista de acreedores sin duplicados ni omisiones.'],
+  [/^documentos que justifiquen/, 'Sube justificantes en los que se identifiquen el acreedor y la deuda.', 'Para contrastar la lista de acreedores con el importe documentado.'],
+  [/^contratos con los acreedores/, 'Si los tienes, sube las copias legibles de los contratos correspondientes a tus deudas.', 'Para que el equipo pueda comprobar el origen y las condiciones de las deudas.'],
+  [/^importe aproximado adeudado/, 'Escribe por separado el acreedor, el importe aproximado pendiente y para qué se contrajo la deuda.', 'Para distinguir cada deuda y entender su origen.'],
+  [/^¿dispone de vivienda/, 'Indica si tienes una vivienda en propiedad, también si compartes la titularidad.', 'Para identificar los inmuebles que forman parte de tu patrimonio.'],
+  [/^¿ha vendido, donado/, 'Indica si transmitiste una vivienda en los últimos dos años. Si fue así, explica brevemente qué ocurrió y cuándo.', 'Para entender los cambios recientes en tu patrimonio.'],
+  [/^nota de localización/, 'Sube la nota de localización de inmuebles a tu nombre.', 'Para contrastar los datos sobre tus inmuebles con el Registro.', 'Solicítala en la sede de Registradores.'],
+  [/^¿dispone de vehículo/, 'Indica si tienes algún vehículo en propiedad.', 'Para reflejar los vehículos en tu patrimonio.'],
+  [/^informe de vehículos/, 'Sube el informe de vehículos a tu nombre.', 'Para cotejar tu respuesta con los datos de la DGT.'],
+  [/^otros bienes o activos/, 'Describe cada bien o activo que no hayas indicado antes y su valor de mercado aproximado.', 'Para que tu patrimonio no quede incompleto.'],
+  [/^gastos fijos mensuales/, 'Separa tus gastos por concepto e indica el importe mensual de cada uno.', 'Para conocer tus gastos habituales y valorar con qué margen económico cuentas.'],
+];
+
 function ayudaRequisito(item) {
-  const etiqueta=String(item.etiqueta||'').toLowerCase();
+  const etiqueta=String(item.etiqueta||'').toLocaleLowerCase('es').trim();
+  const info=instruccionesDocumental.find(([patron])=>patron.test(etiqueta));
+  const habitual=ayudaExistente(item, etiqueta);
+  if (info) return `<p><b>Qué ${item.tipo==='campo'?'indicar':'aportar'}:</b> ${escapeHtml(info[1])}</p><p><b>Por qué lo pedimos:</b> ${escapeHtml(info[2])}</p>${info[3] ? `<p><b>Dónde consultarlo:</b> ${escapeHtml(info[3])}</p>` : ''}${etiqueta.startsWith('movimientos bancarios') || etiqueta.startsWith('certificado de saldo') ? '' : habitual}`;
+  const motivo=etiqueta==='situación laboral' ? 'Para entender tu situación de trabajo y qué justificantes corresponden.' : etiqueta==='informe de vida laboral' ? 'Para comprobar los periodos de alta laboral que constan en la Seguridad Social.' : etiqueta.startsWith('ingresos mensuales') || etiqueta==='documento que justifique ingresos' ? 'Para valorar los ingresos con los que cuentas y compararlos con tus gastos.' : 'Para que el equipo pueda revisar este apartado del expediente.';
+  const instrucciones=habitual || (item.tipo==='campo' ? '<p><b>Qué indicar:</b> Responde a la pregunta de este campo. Si no entiendes qué dato se pide, consulta con Debify antes de escribir datos adicionales.</p>' : '<p><b>Qué aportar:</b> Sube una copia legible del documento que indica este requisito. Si no sabes cuál corresponde, consulta con Debify antes de subirlo.</p>');
+  return `${instrucciones}<p><b>Por qué lo pedimos:</b> ${escapeHtml(motivo)}</p>`;
+}
+
+function ayudaExistente(item, etiqueta) {
   if(etiqueta==='situación laboral') return '<p><b>Qué necesitamos:</b> cómo trabajas ahora o si no estás trabajando.</p><p><b>Cómo rellenarlo:</b> escribe, por ejemplo, «trabajo por cuenta ajena», «soy autónomo/a», «estoy en desempleo» o «estoy jubilado/a». Si tu situación es otra, descríbela brevemente.</p>';
   if(etiqueta==='informe de vida laboral') return '<p><b>Qué necesitamos:</b> el informe de tu vida laboral, donde aparecen tus altas y bajas en la Seguridad Social.</p><p><b>Cómo conseguirlo:</b> abre Importass, pulsa «Consultar vida laboral», identifícate y descarga el PDF. También puedes pedir el envío al domicilio registrado.</p>'+enlaceAyuda(VIDA_LABORAL,'Solicitar vida laboral en Importass');
   if(etiqueta.startsWith('ingresos mensuales')) return '<p><b>Qué necesitamos:</b> cuánto ingresas al mes, en euros.</p><p><b>Cómo calcularlo:</b> indica el salario neto o la pensión. Si eres autónomo/a, estima los ingresos mensuales descontando los gastos del negocio. Si actualmente no tienes ingresos, indícalo.</p>';
@@ -134,7 +182,7 @@ function renderItem(item) {
   const ayuda = ayudaRequisito(item);
   return `<div class="item" id="item-${item.id}" data-resultado="${escapeHtml(JSON.stringify([estado,valor,r?.archivo_nombre,r?.updated_at,r?.motivo_rechazo]))}">
     <div class="item-cabecera"><div>${titulo}</div><span class="estado-pill ${estado}">${etiquetas[estado]}</span></div>
-    ${ayuda ? `<details class="item-mas-info"><summary aria-label="Más info: ${escapeHtml(item.etiqueta)}">Más info</summary><div class="item-ayuda" id="ayuda-${item.id}">${ayuda}</div></details>` : ''}
+    ${ayuda ? `<details class="item-mas-info"><summary aria-label="Más info: ${escapeHtml(item.etiqueta)}">Más info <span class="ayuda-etiqueta">· Qué y por qué</span></summary><div class="item-ayuda" id="ayuda-${item.id}">${ayuda}</div></details>` : ''}
     ${estado==='rechazado' ? `<div class="motivo-rechazo"><strong>Qué debes corregir:</strong> ${escapeHtml(r.motivo_rechazo || 'Aporta de nuevo este requisito.')}</div>` : ''}
     <div class="item-cuerpo">
       ${esCampo ? `<div class="fila-input"><input id="campo-${item.id}" type="text" ${ayuda ? `aria-describedby="ayuda-${item.id}"` : ''} data-item-id="${item.id}" data-valor-guardado="${escapeHtml(valor)}" class="input-campo" value="${escapeHtml(valor)}" placeholder="Escribe tu respuesta" />

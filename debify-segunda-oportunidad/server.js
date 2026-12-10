@@ -22,6 +22,7 @@ const { crearZip } = require('./lib/zip');
 const auth = require('./lib/auth');
 const restablecimiento = require('./lib/restablecimiento');
 const { comprobarAvisosValidacion, comprobarTodosAvisosValidacion } = require('./lib/avisos-validacion');
+const { correoAltaDocumental } = require('./lib/correo-alta-documental');
 const { ejecutarRecordatorios } = require('./scripts/enviar-recordatorios');
 const { ejecutarAvisosImpago } = require('./scripts/enviar-avisos-impago');
 
@@ -374,17 +375,11 @@ async function handleAdminApi(req, res, url) {
     db.crearInvitacionPortalAlta(expediente, auth.sha256(invitacion), HORAS_INVITACION_PORTAL_ALTA);
     const enlacePortal = `${BASE_URL}/portal/#invitacion=${invitacion}`;
 
-    await enviarEmail({
-      to: expediente.email,
-      subject: 'Debify: acceso privado y documentación de tu expediente',
-      body:
-        `Hola ${expediente.nombre},\n\n` +
-        `Ya puedes consultar tu expediente y los próximos pasos en tu área privada:\n${enlacePortal}\n\n` +
-        `Este enlace es personal, sirve una sola vez y caduca en 48 horas. Si ya no funciona, puedes pedir otro en ${BASE_URL}/portal/.\n\n` +
-        `Para aportar los datos y documentos que necesitamos para preparar tu demanda, entra aquí:\n${link}\n\n` +
-        `Un saludo,\nEquipo Debify`,
-      privado: true,
-    });
+    await enviarEmail(correoAltaDocumental({
+      nombre: expediente.nombre, email: expediente.email,
+      enlacePortal, enlaceDocumental: link, portal: `${BASE_URL}/portal/`,
+      horas: HORAS_INVITACION_PORTAL_ALTA,
+    }));
 
     return sendJson(res, 201, { expediente, link });
   }

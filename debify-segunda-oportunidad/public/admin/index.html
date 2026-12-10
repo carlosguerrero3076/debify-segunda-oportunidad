@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Debify · Panel interno</title>
 <link rel="stylesheet" href="/admin/admin.css?v=recuperacion-1" />
-  <link rel="stylesheet" href="/admin/expedientes.css?v=1" />
+  <link rel="stylesheet" href="/admin/expedientes.css?v=lista-2" />
   <link rel="stylesheet" href="/admin/propuestas-documental.css?v=2" />
   <link rel="stylesheet" href="/admin/ux-admin-ampliado.css?v=ficha-pestanas-1" />
 </head>
@@ -108,7 +108,7 @@
         <section id="view-expedientes" class="view">
           <header class="exp-hero">
             <div><p class="exp-kicker">Debify · gestión de casos</p><h2>Expedientes</h2>
-              <p>Consulta los casos y sigue cómo avanzan desde Documental.</p></div>
+              <p>Busca un expediente, revisa su fase y abre la ficha del cliente.</p></div>
             <button id="btn-nuevo-expediente" class="btn-primary">+ Nuevo expediente</button>
           </header>
           <div class="exp-resumen" id="resumen-expedientes" aria-label="Resumen de expedientes"></div>
@@ -116,17 +116,16 @@
             <div class="exp-filtros">
               <label>Buscar expediente <input id="exp-buscar" type="search" placeholder="Nombre, correo o código" autocomplete="off" /></label>
               <label>Fase <select id="exp-fase"><option value="">Todas las fases</option></select></label>
+              <button type="button" id="exp-limpiar" class="btn-secondary" disabled>Limpiar filtros</button>
             </div>
             <p class="exp-recuento" id="exp-recuento" role="status"></p>
-          <table class="tabla">
+          <table class="tabla exp-tabla" aria-label="Lista de expedientes">
             <thead>
               <tr>
-                <th>Cliente</th>
-                <th>Email</th>
-                <th>Abogado</th>
-                <th>Fase</th>
-                <th>Alta</th>
-                <th></th>
+                <th scope="col">Cliente</th>
+                <th scope="col">Fase actual</th>
+                <th scope="col">Abogado y alta</th>
+                <th scope="col">Ficha</th>
               </tr>
             </thead>
             <tbody id="tabla-expedientes"></tbody>
@@ -225,6 +224,6 @@
     <div class="modal" id="modal"></div>
   </div>
 
-  <script src="/admin/admin.js?v=ficha-pestanas-1"></script>
+  <script src="/admin/admin.js?v=ficha-lista-2"></script>
 </body>
 </html>
