@@ -450,36 +450,34 @@ async function cargarDocumental() {
   const tbody = document.getElementById('tabla-documental');
   const vacio = document.getElementById('documental-vacio');
 
-  if (expedientes.length === 0) {
-    tbody.innerHTML = '';
-    vacio.classList.remove('hidden');
-    return;
-  }
-  vacio.classList.add('hidden');
-
-  tbody.innerHTML = expedientes
-    .map(
-      (exp) => `
-    <tr data-id="${exp.id}" class="fila-expediente" style="cursor:pointer">
-      <td>${escapeHtml(exp.nombre)}</td>
-      <td>
-        <span class="progress-bar ${exp.porcentaje >= 100 ? 'completo' : ''}"><div style="width:${exp.porcentaje}%"></div></span>
-        ${exp.porcentaje}%
-      </td>
-      <td>${badgeEstado(exp.estado)}</td>
-      <td><span class="badge badge-fase">${escapeHtml(etiquetaFase(exp.fase, fases))}</span></td>
-      <td><button class="btn-secondary" data-id="${exp.id}" data-origen="documental">Ver</button></td>
-    </tr>`
-    )
-    .join('');
-
-  tbody.querySelectorAll('tr, button').forEach((el) => {
-    el.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const id = el.dataset.id || el.closest('tr')?.dataset.id;
-      if (id) abrirDetalle(Number(id), 'documental');
-    });
-  });
+  const buscar = document.getElementById('buscar-documental');
+  const filtro = document.getElementById('filtro-documental');
+  const porcentaje = (exp) => Math.min(100, Math.max(0, Number(exp.porcentaje) || 0));
+  const completo = exp => porcentaje(exp) === 100;
+  const totalCompletos = expedientes.filter(completo).length;
+  document.getElementById('doc-total').textContent = expedientes.length;
+  document.getElementById('doc-completos').textContent = totalCompletos;
+  document.getElementById('doc-pendientes').textContent = expedientes.length - totalCompletos;
+  const pintar = () => {
+    const q = buscar.value.trim().toLocaleLowerCase('es');
+    const visibles = expedientes.filter(exp => (filtro.value === '' || completo(exp) === (filtro.value === 'completos')) && [exp.nombre,exp.codigo,exp.email].some(x=>String(x||'').toLocaleLowerCase('es').includes(q)));
+    document.getElementById('recuento-documental').textContent=`${visibles.length} de ${expedientes.length} expedientes`;
+    vacio.classList.toggle('hidden',visibles.length > 0);
+    vacio.textContent = expedientes.length ? 'No hay expedientes que coincidan con estos filtros.' : 'Todavía no hay expedientes. Puedes crearlos en Expedientes.';
+    tbody.innerHTML = visibles.map(exp=>`<tr data-id="${exp.id}" class="fila-expediente">
+      <td data-label="Cliente"><strong>${escapeHtml(exp.nombre)}</strong>${exp.codigo?`<small>${escapeHtml(exp.codigo)}</small>`:''}</td>
+      <td data-label="Aportado"><div class="doc-avance"><span class="doc-carril ${completo(exp)?'completo':''}" aria-hidden="true"><span style="width:${porcentaje(exp)}%"></span></span><strong>${porcentaje(exp)}%</strong></div><small>${completo(exp)?'Aportación completa':'Pendiente de aportar'}</small></td>
+      <td data-label="Estado">${badgeEstado(exp.estado)}</td>
+      <td data-label="Fase"><span class="badge badge-fase">${escapeHtml(etiquetaFase(exp.fase,fases))}</span></td>
+      <td><button type="button" class="btn-secondary" data-id="${exp.id}" data-origen="documental">Abrir ficha</button></td></tr>`).join('');
+  };
+  buscar.oninput=pintar;
+  filtro.onchange=pintar;
+  tbody.onclick=e=>{
+    const id=Number(e.target.closest('tr[data-id]')?.dataset.id);
+    if(id) abrirDetalle(id,'documental');
+  };
+  pintar();
 }
 
 function escapeHtml(str) {
@@ -1121,6 +1119,19 @@ async function cargarVistaPropuestas() {
   const cont = document.getElementById('contenido-propuestas');
   const selector = document.getElementById('elegir-expediente-propuesta');
   const buscar = document.getElementById('buscar-expediente-propuesta');
+  const nueva = document.getElementById('btn-nueva-propuesta');
+  let enfocarAlAbrir = false;
+  nueva.onclick = () => {
+    const plantilla = cont.querySelector('#select-tipo-propuesta');
+    if (plantilla) {
+      plantilla.focus();
+      return;
+    }
+    enfocarAlAbrir = true;
+    if (selector.value) { estado.textContent = 'Abriendo la propuesta…'; return; }
+    if (!selector.disabled) estado.textContent = 'Busca y selecciona el expediente para preparar la propuesta. No se enviará todavía.';
+    buscar.focus();
+  };
   selector.disabled = true;
   cont.replaceChildren();
   estado.textContent = 'Cargando expedientes…';
@@ -1144,8 +1155,14 @@ async function cargarVistaPropuestas() {
         const [{ expediente }, { propuestas }] = await Promise.all([api(`/expedientes/${id}`),api(`/expedientes/${id}/propuestas`)]);
         if (turno !== cargaVistaPropuestas || Number(selector.value) !== id) return;
         estado.textContent = '';
-        cont.innerHTML = `<p class="muted">Destinatario: <strong>${escapeHtml(expediente.email)}</strong></p>${renderPropuestas(propuestas, expediente)}`;
+        const aceptadas=propuestas.filter(p=>p.estado==='aceptada').length;
+        const pendientes=propuestas.length-aceptadas;
+        cont.innerHTML = `<div class="panel-resumen-propuesta"><p>Destinatario <strong>${escapeHtml(expediente.email)}</strong></p><div><span class="exp-fase-chip exp-amber">${pendientes} pendientes de aceptar</span> <span class="exp-fase-chip exp-green">${aceptadas} aceptadas</span></div></div>${renderPropuestas(propuestas, expediente)}`;
         vincularFormularioPropuesta(cont,id,expediente,abrir);
+        if (enfocarAlAbrir) {
+          enfocarAlAbrir = false;
+          cont.querySelector('#select-tipo-propuesta')?.focus();
+        }
       } catch (err) { if (Number(selector.value)===id) estado.textContent = err.message; }
     };
     buscar.oninput = mostrarResultados;
