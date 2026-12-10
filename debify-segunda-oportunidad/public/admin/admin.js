@@ -491,48 +491,61 @@ function linkificar(str) {
   return escapado.replace(/(https?:\/\/[^\s<]+[^\s<.,;:)])/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
 }
 
+const TIPOS_PREVISTOS_UI = { lso_sin_masa: 'LSO sin masa', lso_con_masa: 'LSO con masa', concurso_empresa: 'Concurso de empresa' };
 document.getElementById('btn-nuevo-expediente').addEventListener('click', () => {
   abrirModal(`
     <h3>Nuevo expediente</h3>
+    <p>Indica el nombre de la persona o la razón social de la empresa y un correo de contacto.</p>
     <form id="form-nuevo-expediente">
-      <label>Nombre del cliente</label>
-      <input type="text" name="nombre" required />
-      <label>Email</label>
-      <input type="email" name="email" required />
-      <label>Teléfono (opcional)</label>
-      <input type="text" name="telefono" />
-      <label>DNI/NIE (opcional)</label>
-      <input type="text" name="dni" />
-      <label>Domicilio (opcional)</label>
-      <input type="text" name="domicilio" />
-      <label>Deuda total aproximada (€, opcional)</label>
-      <input type="number" step="0.01" min="0" name="deuda_total" />
-      <label>Abogado asignado (opcional)</label>
-      <input type="text" name="abogado" />
+      <div class="alta-exp-campos">
+        <label>Nombre de la persona o contacto<input type="text" name="nombre" autocomplete="name" /></label>
+        <label>Razón social<input type="text" name="razon_social" autocomplete="organization" maxlength="200" /></label>
+        <label>Email de contacto (obligatorio)<input type="email" name="email" autocomplete="email" required /></label>
+        <label>Tipo previsto (opcional)<select name="tipo_previsto"><option value="">Sin decidir</option>${Object.entries(TIPOS_PREVISTOS_UI).map(([id, nombre]) => `<option value="${id}">${nombre}</option>`).join('')}</select></label>
+      </div>
+      <details class="alta-exp-opcionales"><summary>Más datos de contacto y deuda (opcional)</summary><div class="alta-exp-campos">
+        <label>Teléfono (opcional)<input type="tel" name="telefono" autocomplete="tel" /></label>
+        <label>DNI/NIE (opcional)<input type="text" name="dni" /></label>
+        <label>Domicilio (opcional)<input type="text" name="domicilio" /></label>
+        <label>Deuda total aproximada (€, opcional)<input type="number" step="0.01" min="0" name="deuda_total" /></label>
+      </div></details>
+      ${puede('comentarios') ? '<label>Comentario interno (opcional)<textarea name="comentario_interno" rows="3" maxlength="4000" aria-describedby="alta-exp-privado"></textarea></label><p id="alta-exp-privado" class="muted">Solo lo ve el equipo. No se incluye en el correo ni en el portal del cliente.</p>' : ''}
+      <p id="alta-exp-estado" role="status"></p>
       <div class="modal-acciones">
         <button type="button" class="btn-secondary" id="modal-cancelar">Cancelar</button>
         <button type="submit" class="btn-primary">Crear y enviar enlace</button>
       </div>
     </form>
   `);
+  const form = document.getElementById('form-nuevo-expediente');
+  const estado = form.querySelector('#alta-exp-estado');
+  const boton = form.querySelector('button[type=submit]');
+  form.elements.nombre.focus();
   document.getElementById('modal-cancelar').addEventListener('click', cerrarModal);
-  document.getElementById('form-nuevo-expediente').addEventListener('submit', async (e) => {
+  form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const fd = new FormData(e.target);
-    const body = Object.fromEntries(fd.entries());
+    if (boton.disabled) return;
+    const body = Object.fromEntries(new FormData(form).entries());
+    if (!body.nombre.trim() && !body.razon_social.trim()) {
+      estado.textContent = 'Escribe el nombre de la persona o la razón social.';
+      form.elements.nombre.focus();
+      return;
+    }
+    boton.disabled = true;
     try {
       const { link } = await api('/expedientes', { method: 'POST', body: JSON.stringify(body) });
       cerrarModal();
       cargarExpedientes();
       abrirModal(`
         <h3>Expediente creado</h3>
-        <p>Se ha "enviado" un email al cliente (revisa <code>data/emails.log</code> mientras no haya proveedor real configurado) con este enlace:</p>
-        <input type="text" readonly value="${link}" onclick="this.select()" />
+        <p>El sistema ha intentado enviar el correo de acceso al cliente. Eso no confirma la entrega.</p>
+        <label>Enlace de Documental<input type="text" readonly value="${escapeHtml(link)}" onclick="this.select()" /></label>
         <div class="modal-acciones"><button class="btn-primary" id="modal-ok">Entendido</button></div>
       `);
       document.getElementById('modal-ok').addEventListener('click', cerrarModal);
     } catch (err) {
-      alert('Error: ' + err.message);
+      estado.textContent = err.message;
+      boton.disabled = false;
     }
   });
 });
@@ -620,6 +633,7 @@ function renderFichaCliente(id, expediente) {
         <h3>Datos del cliente</h3>
         <span class="muted">Se guardan automáticamente al salir del campo</span>
       </div>
+      ${(expediente.razon_social || expediente.tipo_previsto) ? `<dl class="ficha-alta-resumen">${expediente.razon_social ? `<div><dt>Razón social</dt><dd>${escapeHtml(expediente.razon_social)}</dd></div>` : ''}${expediente.tipo_previsto ? `<div><dt>Tipo previsto</dt><dd>${escapeHtml(TIPOS_PREVISTOS_UI[expediente.tipo_previsto] || 'Sin decidir')}</dd></div>` : ''}</dl>` : ''}
       <div class="campos-fila">
         <label>DNI/NIE<input type="text" id="ficha-dni" value="${escapeHtml(expediente.dni || '')}" /></label>
         <label>Código en el panel de cobros<input type="text" id="ficha-codigo" placeholder="DEB… o CDEB…" value="${escapeHtml(expediente.codigo || '')}" /></label>
@@ -1525,4 +1539,4 @@ if (ES_ENLACE_RESTABLECER) {
   if (valido) document.getElementById('restablecer-nueva').focus();
 } else {
   intentarEntrar();
-  }
+}
