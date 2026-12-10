@@ -73,3 +73,29 @@ main { max-width: 680px; margin: 0 auto; padding: 1.5rem; }
   .card-propuesta { box-shadow: none; padding: 0; }
   .texto-propuesta { max-height: none; overflow: visible; border: none; padding: 0; background: white; }
 }
+main { max-width: 900px; }
+.card-propuesta h1 { font-size: clamp(1.6rem, 5vw, 2.45rem); line-height: 1.12; color: var(--azul); }
+.card-propuesta h2 { font-size: 1.22rem; margin: 0 0 .65rem; color: var(--azul); }
+.estado-propuesta { display:inline-block; border-radius:99px; background:var(--verde-claro); color:#195c3c; font-weight:700; padding:.45rem .85rem; }
+.resumen-propuesta { margin:1.2rem 0; border:1px solid #c9deed; border-radius:13px; background:#f0f7fb; padding:1.25rem; }
+.resumen-propuesta p { margin:.55rem 0; line-height:1.4; }
+#importe-propuesta { font-size:1.16rem; font-weight:750; }
+.nota-resumen { font-size:.86rem; }
+.lectura-propuesta { padding-top:1.25rem; }
+.texto-propuesta { max-height:none; overflow:visible; overflow-wrap:anywhere; white-space:pre-wrap; margin:0; background:#fff; padding:0; border:0; line-height:1.6; }
+.zona-aceptacion { background:#eff8f1; border:1px solid #c5dccb; border-radius:13px; padding:1.25rem; }
+.fila-check { line-height:1.4; }
+.aviso-legal { font-size:.86rem; line-height:1.5; }
+#feedback-aceptacion { margin:0; color:var(--rojo); }
+:focus-visible { outline:3px solid #3164a0; outline-offset:3px; }
+@media (max-width:600px) {
+  main { padding:.75rem; }
+  .card-propuesta { padding:1.05rem; }
+  .btn-primary { align-self:stretch; min-height:46px; }
+  .texto-propuesta { font-size:.98rem; }
+  .resumen-propuesta,.zona-aceptacion { padding:1rem; }
+}
+@media print {
+  .zona-aceptacion,.topbar,.no-print { display:none!important; }
+  .resumen-propuesta { border:1px solid #bbb; }
+}
