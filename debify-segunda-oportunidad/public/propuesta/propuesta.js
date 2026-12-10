@@ -15,17 +15,13 @@ function mostrarError() {
   document.getElementById('app').classList.add('hidden');
 }
 
-function escapeHtml(str) {
-  return String(str ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
-
 function fmtFechaHora(iso) {
   return new Date(iso).toLocaleString('es-ES', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
 async function cargar() {
   try {
-    const res = await fetch(`/api/propuesta/${token}`);
+    const res = await fetch(`/api/propuesta/${encodeURIComponent(token)}`);
     if (!res.ok) return mostrarError();
     const data = await res.json();
     render(data);
@@ -40,13 +36,19 @@ function render({ propuesta, cliente }) {
 
   document.getElementById('subtitulo').textContent = cliente.nombre ? `Para ${cliente.nombre}` : '';
   document.getElementById('texto-propuesta').textContent = propuesta.texto;
+  const resumen = window.resumenHonorarios(propuesta.texto);
+  document.getElementById('resumen-propuesta').classList.toggle('hidden', !resumen);
+  document.getElementById('importe-propuesta').textContent = resumen?.total || '';
+  document.getElementById('pago-propuesta').textContent = resumen?.pago || '';
+  if (!['aceptada','enviada'].includes(propuesta.estado)) return mostrarError();
+  document.getElementById('estado-propuesta').textContent = propuesta.estado === 'aceptada' ? 'Aceptación registrada' : 'Pendiente de aceptación';
 
   if (propuesta.estado === 'aceptada') {
     document.getElementById('zona-aceptacion').classList.add('hidden');
     document.getElementById('zona-aceptada').classList.remove('hidden');
     document.getElementById('detalle-aceptacion').textContent =
       `Aceptada por ${propuesta.aceptada_nombre} el ${fmtFechaHora(propuesta.aceptada_at)}.`;
-    document.getElementById('btn-descargar')?.addEventListener('click', () => window.print());
+    document.getElementById('btn-descargar').onclick = () => window.print();
     return;
   }
 
@@ -60,16 +62,19 @@ function render({ propuesta, cliente }) {
   function actualizarBoton() {
     btnAceptar.disabled = !(checkLeido.checked && inputNombre.value.trim().length > 2);
   }
-  checkLeido.addEventListener('change', actualizarBoton);
-  inputNombre.addEventListener('input', actualizarBoton);
+  checkLeido.onchange = actualizarBoton;
+  inputNombre.oninput = actualizarBoton;
+  actualizarBoton();
 
-  btnAceptar.addEventListener('click', async () => {
+  const feedback = document.getElementById('feedback-aceptacion');
+  btnAceptar.onclick = async () => {
     const nombre = inputNombre.value.trim();
-    if (!nombre) return;
+    if (!checkLeido.checked || nombre.length <= 2) return;
     btnAceptar.disabled = true;
-    btnAceptar.textContent = 'Enviando...';
+    btnAceptar.textContent = 'Registrando…';
+    feedback.classList.add('hidden');
     try {
-      const res = await fetch(`/api/propuesta/${token}/aceptar`, {
+      const res = await fetch(`/api/propuesta/${encodeURIComponent(token)}/aceptar`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ nombre }),
@@ -77,10 +82,12 @@ function render({ propuesta, cliente }) {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
       render({ propuesta: data.propuesta, cliente });
+      document.getElementById('tit-aceptada').focus();
     } catch (err) {
-      alert('No se pudo registrar la aceptación: ' + err.message);
-      btnAceptar.disabled = false;
+      feedback.textContent = 'No se pudo registrar la aceptación. Inténtalo de nuevo.';
+      feedback.classList.remove('hidden');
+      actualizarBoton();
       btnAceptar.textContent = 'Aceptar propuesta';
     }
-  });
+  };
 }

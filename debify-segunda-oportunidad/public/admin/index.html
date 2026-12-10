@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="/admin/admin.css?v=recuperacion-1" />
   <link rel="stylesheet" href="/admin/expedientes.css?v=1" />
   <link rel="stylesheet" href="/admin/propuestas-documental.css?v=2" />
-  <link rel="stylesheet" href="/admin/ux-admin-ampliado.css?v=2" />
+  <link rel="stylesheet" href="/admin/ux-admin-ampliado.css?v=ficha-1" />
 </head>
 <body>
   <div id="gate" class="gate hidden">
@@ -68,10 +68,10 @@
     <div class="layout">
       <aside class="sidebar">
         <div class="brand">Debify <span class="muted">· Panel interno</span></div>
-        <nav class="sidebar-nav">
+        <nav class="sidebar-nav" aria-label="Panel interno">
           <div class="sidebar-seccion">
             <div class="sidebar-titulo">Casos</div>
-            <button class="nav-btn active" data-view="expedientes">📋 Expedientes</button>
+            <button class="nav-btn active" aria-current="page" data-view="expedientes">📋 Expedientes</button>
             <button class="nav-btn" data-view="documental">📄 Documental</button>
             <button class="nav-btn" data-view="propuestas" data-permiso="propuestas">Propuestas de honorarios</button>
           </div>
@@ -152,10 +152,12 @@
 
         <!-- VISTA: IMPAGADOS (recobro de honorarios) -->
         <section id="view-impagados" class="view hidden">
-          <div class="view-header">
-            <h2>Impagados</h2>
+          <div class="view-header exp-hero panel-hero"><div><p class="exp-kicker">Debify · Cobros</p><h2>Impagados</h2><p>Consulta qué honorarios siguen pendientes y su último aviso.</p></div>
           </div>
-          <p class="muted">Clientes con honorarios pendientes de pago. Los avisos por email se envían automáticamente: recordatorio al registrarlo, aviso de suspensión a los 30 días y luego un aviso semanal de reclamación judicial, hasta que se marque como pagado.</p>
+          <div class="impago-guia" aria-labelledby="guia-impagos">
+            <section><h3 id="guia-impagos">Cómo usar esta pantalla</h3><p>Abre <b>Ver expediente</b> para revisar la cuota. Si confirmas que ya se cobró, usa <b>Marcar pagado</b>: quedará en el historial y dejará de recibir avisos automáticos. El botón no cobra ni comprueba el pago.</p></section>
+            <details><summary>Qué significan los avisos</summary><p>El sistema revisa los impagos al arrancar y después cada hora. Si la cuota sigue pendiente, envía al correo del expediente estos avisos:</p><ol><li><b>Pendiente de primer aviso:</b> entra en la próxima revisión; después se muestra «Recordatorio enviado».</li><li><b>Suspensión notificada:</b> aviso por correo tras 30 días desde la fecha del impago, si ya salió el recordatorio.</li><li><b>Aviso previo a reclamación judicial:</b> correo semanal tras la suspensión mientras siga pendiente. No presenta una reclamación en el juzgado.</li></ol></details>
+          </div>
           <table class="tabla">
             <thead>
               <tr>
@@ -180,8 +182,7 @@
 
         <!-- VISTA: EMPLEADOS (solo admin) -->
         <section id="view-empleados" class="view hidden">
-          <div class="view-header">
-            <h2>Empleados y accesos</h2>
+          <div class="view-header exp-hero panel-hero"><div><p class="exp-kicker">Debify · Equipo</p><h2>Empleados y accesos</h2><p>Gestiona quién puede entrar al panel y con qué rol.</p></div>
             <button id="btn-nuevo-empleado" class="btn-primary">+ Nueva cuenta</button>
           </div>
           <p class="muted">Cada persona entra con su email y su contraseña. Roles: <b>Administración</b> (todo, incluidas cuentas y configuración), <b>Ventas</b> (altas, fichas, propuestas, ver impagados), <b>Documental</b> (altas, revisar y validar documentos, recordatorios), <b>Abogados</b> (fichas, fases, revisar y validar documentos, ver impagados). Todo lo que hace cada cuenta queda registrado con su email.</p>
@@ -194,8 +195,7 @@
 
         <!-- VISTA: CONFIGURACIÓN DEL CHECKLIST -->
         <section id="view-config" class="view hidden">
-          <div class="view-header">
-            <h2>Configuración del checklist documental</h2>
+          <div class="view-header exp-hero panel-hero"><div><p class="exp-kicker">Debify · Configuración</p><h2>Configuración del checklist documental</h2><p>Organiza las preguntas y documentos que verá el cliente.</p></div>
             <div>
               <button id="btn-restablecer-definitivo" class="btn-danger">Restablecer al formulario definitivo</button>
               <button id="btn-nuevo-bloque" class="btn-primary">+ Nuevo bloque</button>
@@ -213,6 +213,6 @@
     <div class="modal" id="modal"></div>
   </div>
 
-  <script src="/admin/admin.js?v=alta-expedientes-4"></script>
+  <script src="/admin/admin.js?v=ficha-1"></script>
 </body>
 </html>

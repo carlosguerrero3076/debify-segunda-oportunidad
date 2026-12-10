@@ -4,8 +4,8 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Debify · Tu expediente</title>
-<link rel="stylesheet" href="/cliente/cliente.css" />
-<link rel="stylesheet" href="/cliente/documental.css?v=1" />
+<link rel="stylesheet" href="/cliente/cliente.css?v=ayuda-1" />
+<link rel="stylesheet" href="/cliente/documental.css?v=ayuda-1" />
 </head>
 <body>
   <div id="error-token" class="pantalla hidden">
@@ -24,7 +24,7 @@
       <div class="resumen-card">
         <p class="doc-kicker">Tu expediente · Documental</p>
         <h1 id="titulo-cliente">Hola</h1>
-        <p class="doc-intro">Añade tus datos y documentos a tu ritmo. Puedes volver al mismo enlace para continuar.</p>
+        <p class="doc-intro">Rellena tus datos y sube los documentos que te pedimos. Puedes volver al mismo enlace para continuar donde lo dejaste.</p>
 
         <div class="progreso-grande">
           <div class="progreso-barra" id="progreso-accesible" role="progressbar" aria-label="Documentación aportada" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="progreso-relleno" style="width:0%"></div></div>
@@ -40,13 +40,13 @@
       <div id="siguiente-documental" class="doc-siguiente" aria-label="Tu siguiente paso"></div>
       <details class="doc-ayuda">
         <summary>¿Cómo preparo y subo mis documentos?</summary>
-        <ol><li>Lee la ayuda del apartado para saber qué se pide y dónde conseguirlo.</li><li>Elige un PDF o una foto legible (JPG o PNG), con todas las páginas que correspondan. Cada archivo admite hasta 20 MB.</li><li>Espera a que aparezca «Subido, pendiente de revisión». Si Debify te pide corregir un documento, verás el motivo en ese apartado.</li></ol>
+        <ol><li>Si no sabes qué poner o subir, abre «Más info» junto al requisito.</li><li>Elige un PDF o una foto legible (JPG o PNG), con todas las páginas que correspondan. Cada archivo admite hasta 20 MB.</li><li>Espera a que aparezca «Subido, pendiente de revisión». Si Debify te pide corregir un documento, verás el motivo en ese apartado.</li></ol>
       </details>
       <p id="estado-documental" class="doc-anuncio" role="status" aria-live="polite"></p>
       <div id="bloques"></div>
     </main>
   </div>
 
-  <script src="/cliente/cliente.js?v=documental-1"></script>
+  <script src="/cliente/cliente.js?v=ayuda-1"></script>
 </body>
 </html>

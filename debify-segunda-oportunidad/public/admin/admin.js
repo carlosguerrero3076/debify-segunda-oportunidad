@@ -349,13 +349,19 @@ document.querySelectorAll('.nav-btn').forEach((btn) => {
   btn.addEventListener('click', () => cargarVista(btn.dataset.view));
 });
 
+function marcarNavegacion(nombre) {
+  document.querySelectorAll('.nav-btn[data-view]').forEach(b => {
+    const activo = b.dataset.view === nombre;
+    b.classList.toggle('active', activo);
+    if (activo) b.setAttribute('aria-current','page'); else b.removeAttribute('aria-current');
+  });
+}
 function cargarVista(nombre) {
   if (nombre !== 'propuestas') { ++cargaVistaPropuestas; document.getElementById('contenido-propuestas').replaceChildren(); }
   else document.getElementById('detalle-contenido').replaceChildren();
   document.querySelectorAll('.view').forEach((v) => v.classList.add('hidden'));
-  document.querySelectorAll('.nav-btn').forEach((b) => b.classList.remove('active'));
+  marcarNavegacion(nombre);
   document.getElementById(`view-${nombre}`)?.classList.remove('hidden');
-  document.querySelector(`.nav-btn[data-view="${nombre}"]`)?.classList.add('active');
 
   if (nombre === 'expedientes') cargarExpedientes();
   if (nombre === 'documental') cargarDocumental();
@@ -561,15 +567,14 @@ function etiquetaNivelAviso(impago) {
     1: ['Recordatorio enviado', 'badge-progreso'],
     2: ['Suspensión notificada', 'badge-redaccion'],
   };
-  if (impago.nivel_aviso >= 3) return '<span class="badge badge-danger">Aviso de juzgado (semanal)</span>';
+  if (impago.nivel_aviso >= 3) return '<span class="badge badge-danger">Aviso previo a reclamación judicial</span>';
   const [texto, clase] = mapa[impago.nivel_aviso] || [`Nivel ${impago.nivel_aviso}`, 'badge-progreso'];
   return `<span class="badge ${clase}">${texto}</span>`;
 }
 
 async function marcarImpagoPagado(id, onDone) {
-  if (!confirm('¿Marcar este impago como pagado? Se detendrán los avisos automáticos.')) return;
-  await api(`/impagos/${id}/pagado`, { method: 'POST', body: '{}' });
-  if (onDone) onDone();
+  if (!confirm('Si ya has comprobado el cobro, confirma para marcar esta cuota como pagada y detener sus próximos avisos. Esta acción no cobra ni verifica el pago.')) return;
+  try { await api(`/impagos/${id}/pagado`, { method: 'POST', body: '{}' }); if (onDone) onDone(); } catch (err) { alert('No se ha marcado como pagado. ' + err.message); }
 }
 
 async function cargarImpagados() {
@@ -595,7 +600,7 @@ async function cargarImpagados() {
       <td data-columna="Estado y aviso">${etiquetaNivelAviso(imp)}</td>
       <td data-columna="Acciones">
         <button class="btn-secondary" data-id="${imp.expediente_id}" data-accion="ver">Ver expediente</button>
-        ${imp.estado === 'pendiente' ? `<button class="btn-secondary" data-id="${imp.id}" data-accion="pagado">Marcar pagado</button>` : ''}
+        ${imp.estado === 'pendiente' && puede('impagos.gestionar') ? `<button class="btn-secondary" data-id="${imp.id}" data-accion="pagado">Marcar pagado</button>` : ''}
       </td>
     </tr>`
     )
@@ -621,9 +626,11 @@ async function abrirDetalle(id, origen) {
   vistaOrigenDetalle = origen || 'expedientes';
   document.querySelectorAll('.view').forEach((v) => v.classList.add('hidden'));
   document.getElementById('view-detalle').classList.remove('hidden');
-  document.querySelectorAll('.nav-btn').forEach((b) => b.classList.remove('active'));
+  marcarNavegacion(vistaOrigenDetalle);
 
+  document.getElementById('btn-volver').textContent = origen === 'documental' ? '← Volver a Documental' : '← Volver a Expedientes';
   await renderDetalle(id);
+  document.getElementById('ficha-titulo')?.focus({preventScroll:true});
 }
 
 function renderFichaCliente(id, expediente) {
@@ -648,57 +655,77 @@ async function renderDetalle(id) {
   const esDocumental = vistaOrigenDetalle === 'documental';
   const peticiones = [api(`/expedientes/${id}`), obtenerFases()];
   if (!esDocumental) {
-    peticiones.push(api(`/expedientes/${id}/comentarios`), api(`/expedientes/${id}/propuestas`), api(`/expedientes/${id}/impagos`));
+    peticiones.push(api(`/expedientes/${id}/comentarios`), api(`/expedientes/${id}/propuestas`), puede('impagos.ver') ? api(`/expedientes/${id}/impagos`) : Promise.resolve({impagos:[]}));
   }
   const [{ expediente, progreso, link }, fases, comentariosRes, propuestasRes, impagosRes] = await Promise.all(peticiones);
   const cont = document.getElementById('detalle-contenido');
 
+  const faseActual = fases.find(f => f.value === expediente.fase)?.label || 'Sin fase registrada';
+  const enlaceSeccion = (id, texto) => `<button type="button" class="btn-secondary ficha-salto" data-ir="${id}">${texto}</button>`;
   const cabecera = `
-    <div class="detalle-header">
-      <h2>${escapeHtml(expediente.nombre)}</h2>
-      <div class="muted">${escapeHtml(expediente.email)} ${expediente.telefono ? '· ' + escapeHtml(expediente.telefono) : ''}</div>
-      <div class="detalle-meta">
-        ${esDocumental ? `<div><strong>Progreso:</strong> <span class="detalle-progreso-grande">${progreso.porcentajeTotal}%</span> aportado · <strong>${progreso.porcentajeValidado}%</strong> validado</div>
-        <div><strong>Estado:</strong> ${badgeEstado(expediente.estado)}</div>` : ''}
-        <div>
-          <strong>Fase:</strong>
-          <select id="select-fase">
-            ${fases.map((f) => `<option value="${f.value}" ${f.value === expediente.fase ? 'selected' : ''}>${escapeHtml(f.label)}</option>`).join('')}
-          </select>
-        </div>
-        <div><strong>Abogado:</strong> ${escapeHtml(expediente.abogado || '—')}</div>
-        <div><strong>Alta:</strong> ${fmtFecha(expediente.created_at)}</div>
+    <header class="detalle-header ficha-hero">
+      <div class="ficha-identidad">
+        <p class="exp-kicker">${esDocumental ? 'Documental · Seguimiento' : 'Expedientes · Ficha interna'}</p>
+        <h2 id="ficha-titulo" tabindex="-1">${escapeHtml(expediente.nombre)}</h2>
+        <p class="ficha-contacto">${escapeHtml(expediente.email)}${expediente.telefono ? ' · ' + escapeHtml(expediente.telefono) : ''}</p>
+        <p class="ficha-meta">Abogado: <b>${escapeHtml(expediente.abogado || 'Sin asignar')}</b> <span>Alta: <b>${fmtFecha(expediente.created_at)}</b></span></p>
       </div>
-      ${
-        esDocumental
-          ? `<div class="detalle-acciones">
+      <div class="ficha-estado">
+        <p class="ficha-etiqueta">Fase actual</p><strong id="ficha-fase-actual">${escapeHtml(faseActual)}</strong>
+        <details class="ficha-editar-fase" ${puede('expedientes.fase') ? '' : 'hidden'}><summary>Cambiar fase</summary>
+          <form id="ficha-form-fase"><label>Nueva fase<select id="select-fase">
+            ${fases.map((f) => `<option value="${f.value}" ${f.value === expediente.fase ? 'selected' : ''}>${escapeHtml(f.label)}</option>`).join('')}
+          </select></label><button class="btn-primary" type="submit" disabled>Guardar fase</button><button id="ficha-cancelar-fase" class="btn-secondary" type="button">Cancelar</button></form>
+        </details>
+        <p id="ficha-fase-estado" role="status" class="ficha-aviso"></p>
+      </div>
+      <nav class="ficha-atajos" aria-label="Acciones del expediente">
+        ${esDocumental ? `${enlaceSeccion('ficha-checklist','Revisar checklist')}
         <button class="btn-secondary" id="btn-copiar-enlace">Copiar enlace del cliente</button>
-        <button class="btn-secondary" id="btn-descargar-zip">Descargar documentación (.zip)</button>
-        ${
-          progreso.porcentajeTotal >= 100 && expediente.estado !== 'en_redaccion'
-            ? '<button class="btn-primary" id="btn-marcar-redaccion">Marcar como "en redacción"</button>'
-            : ''
-        }
-      </div>`
-          : ''
-      }
-    </div>
-  `;
-
+        <button class="btn-secondary" id="btn-descargar-zip">Descargar documentos (.zip)</button>
+        ${puede('expedientes.fase') && progreso.porcentajeTotal >= 100 && expediente.estado !== 'en_redaccion' ? '<button class="btn-primary" id="btn-marcar-redaccion">Marcar como «en redacción»</button>' : ''}`
+        : `${enlaceSeccion('ficha-comentarios','Comentarios internos')}${enlaceSeccion('ficha-datos','Datos del cliente')}${enlaceSeccion('ficha-propuestas',puede('propuestas') ? 'Propuestas' : 'Historial de propuestas')}${puede('impagos.ver') ? enlaceSeccion('ficha-impagos','Impagados') : ''}`}
+      </nav>
+    </header>`;
   cont.innerHTML = esDocumental
-    ? `${cabecera}${progreso.bloques.map((b) => renderBloqueDetalle(id, b)).join('')}
-       <div class="detalle-acciones">
-         <button type="button" class="btn-secondary" id="btn-descargar-zip-final">Descargar todos los documentos (.zip)</button>
-       </div>`
+    ? `${cabecera}<section id="ficha-checklist" tabindex="-1" aria-label="Checklist documental"><div class="ficha-progreso"><div><b>${progreso.porcentajeTotal}%</b> aportado</div><div><b>${progreso.porcentajeValidado}%</b> validado</div><div>${badgeEstado(expediente.estado)}</div></div>${progreso.bloques.map((b) => renderBloqueDetalle(id, b)).join('')}</section>
+       <div class="detalle-acciones"><button type="button" class="btn-secondary" id="btn-descargar-zip-final">Descargar todos los documentos (.zip)</button></div>`
     : `${cabecera}
-       ${renderFichaCliente(id, expediente)}
-       ${renderComentarios(comentariosRes.comentarios)}
-       ${renderPropuestas(propuestasRes.propuestas, expediente)}
-       ${renderImpagos(impagosRes.impagos)}`;
+       <section id="ficha-datos" tabindex="-1" aria-label="Datos del cliente">${renderFichaCliente(id, expediente)}</section>
+       <section id="ficha-comentarios" tabindex="-1" aria-label="Comentarios internos">${renderComentarios(comentariosRes.comentarios)}</section>
+       <section id="ficha-propuestas" tabindex="-1" aria-label="Propuestas">${puede('propuestas') ? renderPropuestas(propuestasRes.propuestas, expediente) : `<div class="bloque-card"><h3>Historial de propuestas</h3>${renderHistorialPropuestas(propuestasRes.propuestas)}</div>`}</section>
+       ${puede('impagos.ver') ? `<section id="ficha-impagos" tabindex="-1" aria-label="Impagados">${renderImpagos(impagosRes.impagos)}</section>` : ''}`;
 
-  document.getElementById('select-fase').addEventListener('change', async (e) => {
-    await api(`/expedientes/${id}/fase`, { method: 'PUT', body: JSON.stringify({ fase: e.target.value }) });
-    cargarExpedientes(); // por si vuelven al listado, que ya se vea actualizado
+  cont.querySelectorAll('.ficha-salto').forEach(b => b.addEventListener('click', () => {
+    const destino = document.getElementById(b.dataset.ir);
+    destino.focus({preventScroll:true}); destino.scrollIntoView({block:'start'});
+  }));
+  const formFase = document.getElementById('ficha-form-fase');
+  const selectFase = document.getElementById('select-fase');
+  const guardarFase = formFase.querySelector('button');
+  const avisoFase = document.getElementById('ficha-fase-estado');
+  let faseGuardada = expediente.fase;
+  selectFase.addEventListener('change', () => { guardarFase.disabled = faseGuardada === selectFase.value; avisoFase.textContent = ''; });
+  document.getElementById('ficha-cancelar-fase').addEventListener('click', () => {
+    if (selectFase.disabled) return;
+    selectFase.value = faseGuardada; guardarFase.disabled = true; avisoFase.textContent = '';
+    formFase.parentElement.open = false;
+    formFase.parentElement.querySelector('summary').focus({preventScroll:true});
+  });
+  formFase.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fase = selectFase.value;
+    if (fase === faseGuardada || guardarFase.disabled) return;
+    guardarFase.disabled = true; selectFase.disabled = true;
+    try {
+      await api(`/expedientes/${id}/fase`, { method:'PUT', body:JSON.stringify({fase}) });
+      faseGuardada = fase;
+      document.getElementById('ficha-fase-actual').textContent = selectFase.selectedOptions[0].textContent;
+      formFase.parentElement.open = false;
+      formFase.parentElement.querySelector('summary').focus({preventScroll:true});
+      avisoFase.textContent = 'Fase guardada.';
+    } catch (err) { avisoFase.textContent = 'No se ha guardado. ' + err.message; }
+    finally { selectFase.disabled = false; guardarFase.disabled = selectFase.value === faseGuardada; }
   });
 
   if (esDocumental) {
@@ -874,7 +901,7 @@ function renderComentarios(comentarios) {
       </div>
       <form id="form-comentario" class="form-comentario">
         <p class="muted" style="margin:0">Se firmará como ${escapeHtml(YO ? YO.nombre : '')}.</p>
-        <textarea name="texto" rows="2" placeholder="Escribe una nota sobre este expediente..." required></textarea>
+        <textarea aria-label="Comentario interno" name="texto" rows="2" placeholder="Escribe una nota sobre este expediente..." required></textarea>
         <button type="submit" class="btn-primary">Añadir comentario</button>
       </form>
       ${
@@ -1362,15 +1389,15 @@ function renderImpagos(impagos) {
     <div class="bloque-card">
       <div class="bloque-card-header">
         <h3>Impagados</h3>
-        <span class="muted">Registra aquí una cuota impagada; los avisos por email se envían solos</span>
+        <span class="muted">Consulta los avisos y el estado de cada cuota.</span>
       </div>
-      <form id="form-impago" class="form-comentario">
+      ${puede('impagos.gestionar') ? `      <form id="form-impago" class="form-comentario">
         <input type="number" step="0.01" min="0.01" name="importe" placeholder="Importe (€)" required />
         <input type="text" name="concepto" placeholder="Concepto (opcional)" />
         <label class="muted" style="margin-top:.25rem">Fecha del impago</label>
         <input type="date" name="fecha_impago" />
-        <button type="submit" class="btn-primary">Registrar impago</button>
-      </form>
+        <p class="muted">Comprueba el importe y la fecha. Al registrarlo entrará en la próxima revisión automática de avisos.</p><button type="submit" class="btn-primary">Registrar impago</button>
+      </form>` : ''}
       ${
         impagos.length === 0
           ? '<p class="muted" style="margin-top:.75rem">No hay impagos registrados en este expediente.</p>'
@@ -1387,7 +1414,7 @@ function renderImpagos(impagos) {
                   ${imp.concepto ? `<div class="comentario-texto muted">${escapeHtml(imp.concepto)}</div>` : ''}
                   ${
                     imp.estado === 'pendiente'
-                      ? `<div class="detalle-acciones" style="margin-top:.4rem"><button class="btn-secondary btn-pagado-impago" data-id="${imp.id}">Marcar como pagado</button></div>`
+                      ? (puede('impagos.gestionar') ? `<div class="detalle-acciones" style="margin-top:.4rem"><button class="btn-secondary btn-pagado-impago" data-id="${imp.id}">Marcar como pagado</button></div>` : '')
                       : `<div class="item-valor" style="color:var(--verde)">Pagado el ${fmtFechaHora(imp.pagado_at)}</div>`
                   }
                 </div>`
@@ -1539,4 +1566,4 @@ if (ES_ENLACE_RESTABLECER) {
   if (valido) document.getElementById('restablecer-nueva').focus();
 } else {
   intentarEntrar();
-}
+                                                                 }
