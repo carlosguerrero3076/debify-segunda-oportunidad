@@ -40,7 +40,7 @@ function registrarLog(to, subject, body, extra) {
 
 // "sensible: true" -> el cuerpo no se copia en data/emails.log (p. ej. los
 // enlaces de acceso de un solo uso al portal del cliente).
-async function enviarEmail({ to, subject, body, sensible = false, privado = false }) {
+async function enviarEmail({ to, subject, body, html, attachments, sensible = false, privado = false }) {
   // (En modo simulado, sin RESEND_API_KEY, sí se registra para poder probar.)
   const bodyLog = (privado || (sensible && RESEND_API_KEY)) ? '[contenido omitido en el registro: incluye un enlace de acceso]' : body;
   if (!RESEND_API_KEY) {
@@ -62,6 +62,8 @@ async function enviarEmail({ to, subject, body, sensible = false, privado = fals
         to: [to],
         subject,
         text: body,
+        ...(html ? { html } : {}),
+        ...(attachments?.length ? { attachments } : {}),
       }),
     });
 
