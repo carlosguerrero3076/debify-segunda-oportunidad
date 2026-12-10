@@ -16,27 +16,33 @@ function origenConfigurado() {
 }
 const origen = process.env.RESEND_API_KEY ? origenConfigurado() : null;
 
-async function enviarEnlace(email) {
+async function enviarEnlace(email, { alta = false } = {}) {
+  if (!origen) return { estado: 'no_configurado' };
   const empleado = db.getEmpleadoConHashPorEmail(email);
-  if (!empleado?.activo) return;
+  if (!empleado?.activo || (alta && (!empleado.debe_cambiar || empleado.last_login_at))) return { estado:'no_aplica' };
   const token = auth.tokenAleatorio();
   const tokenHash = auth.sha256(token);
-  if (!db.crearRestablecimientoEmpleado(empleado.id, tokenHash, MINUTOS)) return;
+  if (!db.crearRestablecimientoEmpleado(empleado.id, tokenHash, MINUTOS)) return { estado:'enlace_vigente' };
   // Solo los intentos que podrían enviar correo consumen el cupo global.
-  // Ni las direcciones inexistentes ni los duplicados pueden agotarlo.
   if (!auth.limitar('recuperar-cuenta:' + empleado.id, 3, 15 * 60000)
     || !auth.limitar('recuperar-global', 120, 15 * 60000)) {
     db.descartarRestablecimientoEmpleado(tokenHash);
-    return;
+    return { estado:'limite' };
   }
-  const link = `${origen}/admin/#restablecer=${token}`;
+  const link = `${origen}/admin/#${alta ? 'activar' : 'restablecer'}=${token}`;
+  const cabecera = alta ? 'Tu cuenta de equipo en Debify está preparada. Abre este enlace para elegir tu contraseña y activar el acceso:' : 'Has pedido restablecer tu contraseña del panel de equipo de Debify. Abre este enlace y elige una nueva contraseña:';
+  const nota = alta ? 'Si no esperabas esta invitación, ignora este correo.' : 'Si no lo has pedido, ignora este correo: tu contraseña no se ha cambiado.';
   const envio = await enviarEmail({
     to: empleado.email,
-    subject: 'Debify: restablece tu contraseña del panel de equipo',
-    body: `Has pedido restablecer tu contraseña del panel de equipo de Debify. Abre este enlace y elige una nueva contraseña:\n\n${link}\n\nEl enlace caduca en ${MINUTOS} minutos y solo se puede usar una vez. Si no lo has pedido, ignora este correo: tu contraseña no se ha cambiado.`,
+    subject: alta ? 'Debify: activa tu cuenta del panel de equipo' : 'Debify: restablece tu contraseña del panel de equipo',
+    body: `${cabecera}\n\n${link}\n\nEl enlace caduca en ${MINUTOS} minutos y solo se puede usar una vez. ${nota}`,
     privado: true,
   });
-  if (envio.simulado || !envio.id) db.descartarRestablecimientoEmpleado(tokenHash);
+  if (envio.simulado || !envio.id) {
+    db.descartarRestablecimientoEmpleado(tokenHash);
+    return { estado:'fallo' };
+  }
+  return { estado:'aceptado', referencia:envio.id };
 }
 
 module.exports = { habilitado: !!origen, RESPUESTA, TOKEN_VALIDO, enviarEnlace };
