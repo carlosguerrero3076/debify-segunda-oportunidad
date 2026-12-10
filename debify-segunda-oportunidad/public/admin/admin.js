@@ -3,7 +3,14 @@
 // Acceso con cuenta individual (cookie de sesión HttpOnly). La antigua clave
 // única ya no se guarda en el navegador: se borra si quedaba de antes.
 try { localStorage.removeItem('debify_admin_key'); } catch (e) {}
-if (new URLSearchParams(location.search).get('key')) history.replaceState({}, '', location.pathname);
+// Los fragmentos no llegan al servidor. Quitamos el token de la barra
+// de direcciones inmediatamente y solo lo conservamos en memoria.
+const fragmento = new URLSearchParams(location.hash.slice(1));
+let TOKEN_RESTABLECER = fragmento.get('restablecer');
+const ES_ENLACE_RESTABLECER = fragmento.has('restablecer');
+if (ES_ENLACE_RESTABLECER || new URLSearchParams(location.search).get('key')) {
+  history.replaceState({}, '', location.pathname);
+}
 
 let YO = null; // empleado con sesión iniciada
 
@@ -39,17 +46,20 @@ function puede(permiso) {
   return YO.permisos.includes('*') || YO.permisos.includes(permiso);
 }
 
-function mostrarGate(modo, error) {
+function mostrarGate(modo, error, estado) {
   document.getElementById('app').classList.add('hidden');
   document.getElementById('gate').classList.remove('hidden');
-  ['gate-form', 'bootstrap-form', 'password-form'].forEach((id) => document.getElementById(id).classList.add('hidden'));
-  const form = { login: 'gate-form', bootstrap: 'bootstrap-form', password: 'password-form' }[modo] || 'gate-form';
+  ['gate-form', 'bootstrap-form', 'password-form', 'recuperar-form', 'restablecer-form'].forEach((id) => document.getElementById(id).classList.add('hidden'));
+  const form = { login: 'gate-form', bootstrap: 'bootstrap-form', password: 'password-form', recuperar: 'recuperar-form', restablecer: 'restablecer-form' }[modo] || 'gate-form';
   document.getElementById(form).classList.remove('hidden');
   document.getElementById('pw-cancelar').classList.toggle('hidden', !(modo === 'password' && YO && !YO.debeCambiar));
   document.getElementById('pw-provisional').classList.toggle('hidden', !(YO && YO.debeCambiar));
   const err = document.getElementById('gate-error');
   err.textContent = error || '';
   err.classList.toggle('hidden', !error);
+  const aviso = document.getElementById('gate-estado');
+  aviso.textContent = estado || '';
+  aviso.classList.toggle('hidden', !estado);
 }
 
 function mostrarApp() {
@@ -68,6 +78,8 @@ function mostrarApp() {
 async function intentarEntrar() {
   try {
     const estado = await apiBase('/api/auth/estado');
+    document.getElementById('abrir-recuperar').classList.toggle('hidden', !estado.permiteRestablecer);
+    document.getElementById('recuperar-manual').classList.toggle('hidden', !!estado.permiteRestablecer);
     if (estado.empleado) {
       YO = estado.empleado;
       if (YO.debeCambiar) return mostrarGate('password');
@@ -94,6 +106,67 @@ document.getElementById('gate-form').addEventListener('submit', async (e) => {
   } catch (err) {
     mostrarGate('login', err.message);
   }
+});
+
+function limpiarRestablecimiento() {
+  TOKEN_RESTABLECER = null;
+  document.getElementById('restablecer-form').reset();
+}
+
+function abrirRecuperacion() {
+  limpiarRestablecimiento();
+  const email = document.getElementById('recuperar-email');
+  email.value = document.getElementById('gate-email').value.trim();
+  mostrarGate('recuperar');
+  email.focus();
+}
+
+document.getElementById('abrir-recuperar').addEventListener('click', abrirRecuperacion);
+document.getElementById('restablecer-otro').addEventListener('click', abrirRecuperacion);
+document.querySelectorAll('[data-gate-volver]').forEach((boton) => boton.addEventListener('click', () => {
+  limpiarRestablecimiento();
+  intentarEntrar();
+}));
+
+document.getElementById('recuperar-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const form = e.currentTarget;
+  const boton = form.querySelector('button[type="submit"]');
+  boton.disabled = true;
+  try {
+    const { mensaje } = await apiBase('/api/auth/recuperar', {
+      method: 'POST', body: JSON.stringify({ email: document.getElementById('recuperar-email').value.trim() }),
+    });
+    mostrarGate('recuperar', null, mensaje);
+  } catch (err) {
+    mostrarGate('recuperar', err.message);
+  } finally { boton.disabled = false; }
+});
+
+document.getElementById('restablecer-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const form = e.currentTarget;
+  const nueva = document.getElementById('restablecer-nueva').value;
+  if (nueva !== document.getElementById('restablecer-confirmar').value) {
+    return mostrarGate('restablecer', 'Las contraseñas no coinciden.');
+  }
+  const boton = form.querySelector('button[type="submit"]');
+  boton.disabled = true;
+  try {
+    await apiBase('/api/auth/restablecer', {
+      method: 'POST', body: JSON.stringify({ token: TOKEN_RESTABLECER, nueva }),
+    });
+    YO = null;
+    limpiarRestablecimiento();
+    document.getElementById('gate-password').value = '';
+    document.getElementById('abrir-recuperar').classList.remove('hidden');
+    document.getElementById('recuperar-manual').classList.add('hidden');
+    mostrarGate('login', null, 'Contraseña restablecida. Ya puedes entrar con la nueva contraseña.');
+    document.getElementById('gate-email').focus();
+  } catch (err) {
+    form.reset();
+    mostrarGate('restablecer', err.message);
+  } finally { boton.disabled = false; }
 });
 
 document.getElementById('bootstrap-form').addEventListener('submit', async (e) => {
@@ -1295,4 +1368,11 @@ document.getElementById('modal-backdrop').addEventListener('click', (e) => {
 });
 
 // --- Arranque ---
-intentarEntrar();
+if (ES_ENLACE_RESTABLECER) {
+  const valido = /^[A-Za-z0-9_-]{43}$/.test(TOKEN_RESTABLECER || '');
+  mostrarGate('restablecer', valido ? null : 'El enlace no es válido. Solicita uno nuevo.');
+  document.querySelector('#restablecer-form button[type="submit"]').disabled = !valido;
+  if (valido) document.getElementById('restablecer-nueva').focus();
+} else {
+  intentarEntrar();
+}
