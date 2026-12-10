@@ -79,19 +79,25 @@ function verPresupuesto(p) {
       <ul class="lista">${propuestas.map((v) => `<li><span class="estado-presupuesto">Aceptación online</span> ${fecha(v.aceptada_at)} <button type="button" class="btn-sec abrir-presupuesto" data-propuesta="${Number(v.id)}">Ver copia de la aceptación</button><div class="detalle-presupuesto" aria-live="polite"></div></li>`).join('')}</ul></article>` : '<article class="tarjeta seccion"><h3>Propuestas de honorarios</h3><p class="muted">Todavía no hay aceptaciones registradas. Si has recibido una propuesta pendiente, puedes leerla y aceptarla desde el enlace de su correo.</p></article>'}`;
 }
 function verEstado(p) {
+  const actualizada = fecha(p.fase.actualizado);
+  return `${titulo('Estado del proceso','Consulta en qué etapa está tu expediente y qué significa.')}
+    <article class="tarjeta"><h3>Etapa actual</h3><p><span class="fase">${esc(p.fase.label || 'Sin etapa registrada')}</span></p>
+      <p class="muted">${actualizada ? `Etapa actualizada el ${actualizada}.` : 'Fase registrada en tu expediente de Debify.'}</p>
+      ${p.proximosPasos.length ? `<h3>Próximos pasos</h3><ol class="pasos">${p.proximosPasos.map(x => `<li>${esc(x)}</li>`).join('')}</ol>` : ''}
+    </article>`;
+}
+function verPagos(p) {
   const pg = p.pagos;
   const pagado = pg?.pagado != null && pg.pagado !== '' ? Number(pg.pagado) : NaN;
   const pendiente = pg?.pendiente != null && pg.pendiente !== '' ? Number(pg.pendiente) : NaN;
   const graficoPago = Number.isFinite(pagado) && Number.isFinite(pendiente) && pagado >= 0 && pendiente >= 0 && pagado + pendiente > 0;
-  return `${titulo('Estado del proceso y pagos','Consulta la fase de tu expediente y el último resumen de pagos disponible.')}
-    <div class="grid-portal"><article class="tarjeta"><h3>Fase actual</h3><p><span class="fase">${esc(p.fase.label)}</span></p>
-      <p class="muted">${p.fase.actualizado ? `Etapa actualizada el ${fecha(p.fase.actualizado)}.` : 'Fase registrada en tu expediente de Debify.'}</p>
-      </article><article class="tarjeta"><h3>Resumen de pagos</h3>${pg ? `<div class="cifras"><div class="cifra">Pagado<b>${eur(pg.pagado)}</b></div><div class="cifra">Pendiente<b>${eur(pg.pendiente)}</b></div><div class="cifra">Total de honorarios<b>${eur(pg.total)}</b></div></div>
+  return `${titulo('Pagos del proceso','Consulta el último resumen de pagos disponible para este expediente.')}
+    <article class="tarjeta"><h3>Resumen de pagos</h3>${pg ? `<div class="cifras"><div class="cifra">Pagado<b>${eur(pg.pagado)}</b></div><div class="cifra">Pendiente<b>${eur(pg.pendiente)}</b></div><div class="cifra">Total de honorarios<b>${eur(pg.total)}</b></div></div>
       ${graficoPago ? barra('Proporción pagada', 100 * pagado / (pagado + pendiente), 'verde') : ''}
       ${pg.proximaCuota ? `<p>Próxima cuota: <b>${esc(pg.proximaCuota)}</b></p>` : ''}
-      <p class="muted">${pg.actualizado ? `Última sincronización: ${fecha(pg.actualizado)}.` : 'Sin fecha de sincronización disponible.'}</p>` : '<p class="muted">Todavía no hay datos de pagos disponibles para este expediente.</p>'}</article></div>`;
+      <p class="muted">${fecha(pg.actualizado) ? `Última sincronización: ${fecha(pg.actualizado)}.` : 'Sin fecha de sincronización disponible.'}</p>` : '<p class="muted">Todavía no hay datos de pagos disponibles para este expediente.</p>'}</article>`;
 }
-const vistas = { presupuesto:verPresupuesto, pasos:verPasos, pendientes:verPendientes, estado:verEstado };
+const vistas = { presupuesto:verPresupuesto, pasos:verPasos, pendientes:verPendientes, estado:verEstado, pagos:verPagos };
 
 function render() {
   const p = expedientes[activo];
@@ -109,11 +115,12 @@ function render() {
   const fase = p.fase.label || 'Sin etapa registrada';
   const total = Number(d.totalObligatorios);
   const pct = (etiqueta, valor, clase = '') => `<div class="portada-metrica ${clase}"><strong>${porcentaje(valor)}%</strong><span>${etiqueta}</span><progress max="100" value="${porcentaje(valor)}" aria-label="${etiqueta}">${porcentaje(valor)}%</progress></div>`;
+  const portada = !['estado','pagos'].includes(seccion);
   $('perfiles').innerHTML = `<header class="hero perfil-portada"><div class="portada-identidad"><p class="eyebrow">Mi expediente${p.expediente.codigo ? ` · ${esc(p.expediente.codigo)}` : ''}</p>
     <h1>${esc(p.expediente.nombre)}</h1><p>${p.expediente.alta ? `Alta: ${fecha(p.expediente.alta)}` : 'Debify'}</p></div>
-    <div class="portada-etapa"><p class="eyebrow">Etapa actual</p><strong>${esc(fase)}</strong>${p.fase.actualizado && fecha(p.fase.actualizado) ? `<small>Actualizada el ${fecha(p.fase.actualizado)}</small>` : ''}</div>
+    ${portada ? `<div class="portada-etapa"><p class="eyebrow">Etapa actual</p><strong>${esc(fase)}</strong>${p.fase.actualizado && fecha(p.fase.actualizado) ? `<small>Actualizada el ${fecha(p.fase.actualizado)}</small>` : ''}</div>
     <section class="portada-documental" aria-labelledby="portada-documental-titulo"><div class="portada-documental-titulo"><h2 id="portada-documental-titulo">Progreso de Documental</h2>${total > 0 && Number(d.validadosObligatorios) === total ? '<span class="portada-completa">Documentación completa</span>' : ''}</div>
-    ${total > 0 ? `<div class="portada-cifras">${pct('Aportado por ti',d.porcentajeAportado)}${pct('Validado por el equipo',d.porcentajeValidado,'validado')}</div><p class="portada-aclaracion">Cuenta los requisitos obligatorios del checklist.</p>` : '<p class="portada-aclaracion">Todavía no hay requisitos obligatorios para este expediente.</p>'}</section>
+    ${total > 0 ? `<div class="portada-cifras">${pct('Aportado por ti',d.porcentajeAportado)}${pct('Validado por el equipo',d.porcentajeValidado,'validado')}</div><p class="portada-aclaracion">Cuenta los requisitos obligatorios del checklist.</p>` : '<p class="portada-aclaracion">Todavía no hay requisitos obligatorios para este expediente.</p>'}</section>` : ''}
     </header>
     <section class="seccion" aria-labelledby="titulo-seccion">${vistas[seccion](p)}</section>`;
 }
@@ -147,7 +154,7 @@ async function cargar() {
 $('expediente-activo').addEventListener('change', (e) => { activo = Number(e.target.value); render(); });
 $('menu-panel').addEventListener('click', (e) => {
   const b = e.target.closest('[data-seccion]');
-  if (b && Object.hasOwn(vistas,b.dataset.seccion)) { seccion = b.dataset.seccion; render(); }
+  if (b && Object.hasOwn(vistas,b.dataset.seccion)) { seccion = b.dataset.seccion; render(); $('titulo-seccion')?.focus({preventScroll:true}); }
 });
 $('perfiles').addEventListener('click', async (e) => {
   const boton = e.target.closest('.abrir-presupuesto');
