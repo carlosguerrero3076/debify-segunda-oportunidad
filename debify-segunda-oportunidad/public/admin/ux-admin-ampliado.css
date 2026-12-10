@@ -85,3 +85,13 @@
 @media(max-width:720px){.nav-area{gap:.25rem;flex-wrap:wrap}.nav-area .nav-btn{width:auto;margin:0}.nav-area .nav-area-sub{min-height:42px}}
 
 .area-indice{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:.8rem;margin-top:1rem}.area-indice button{min-height:55px;text-align:left}
+
+#view-documental .doc-avisos{margin:1.1rem 0;background:#fff;border:1px solid #dce5f2;border-radius:14px;padding:.9rem 1.1rem}
+.doc-avisos h3{margin:0 0 .3rem;color:#19345b}.doc-avisos p{margin:.25rem 0 .65rem;color:#405c80;font-size:.83rem}.doc-avisos .doc-leyenda{margin:.65rem 0 0}
+#view-documental .doc-avisos .doc-resumen{grid-template-columns:repeat(auto-fit,minmax(min(100%,8.1rem),1fr));gap:.55rem;margin:0}#view-documental .doc-avisos .exp-tarjeta{min-height:0;grid-column:auto;padding:.65rem .7rem}
+.doc-senal{display:inline-block;max-width:100%;border-radius:.4rem;padding:.25rem .44rem;font-weight:650;line-height:1.2}.doc-senal.exp-amber{margin-top:.25rem!important}
+.doc-metrica{display:grid;gap:.2rem;margin:.12rem 0 .34rem;color:#365277;font-size:.78rem}.doc-metrica b{color:#19345b}.doc-metrica progress{width:100%;max-width:10rem;height:.46rem;accent-color:#4078b4}.doc-validado progress{accent-color:#28845d}
+@media(max-width:600px){#view-documental .doc-avisos{padding:.7rem}#view-documental .doc-avisos .doc-resumen{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+#view-documental td[data-label="Fase"] .badge{display:inline-block;white-space:normal;overflow-wrap:normal;word-break:normal}#view-documental th:nth-child(4),#view-documental td[data-label="Fase"]{width:8.2rem;min-width:8.2rem}
+@media(max-width:720px){#view-documental td[data-label="Fase"]{width:auto;min-width:0}}

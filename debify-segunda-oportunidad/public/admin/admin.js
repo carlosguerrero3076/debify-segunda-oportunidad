@@ -536,7 +536,7 @@ async function cargarDocumental() {
   vacio.classList.add('hidden');
   tbody.replaceChildren();
   buscar.oninput = filtro.onchange = limpiar.onclick = null;
-  for (const id of ['doc-revision', 'doc-pendientes', 'doc-completos']) document.getElementById(id).textContent = '…';
+  for (const id of ['doc-total','doc-progreso','doc-revision','doc-completos']) document.getElementById(id).textContent = '…';
   try {
     const [{ expedientes }, fases] = await Promise.all([api('/documental'), obtenerFases()]);
     if (turno !== cargaDocumental) return;
@@ -544,13 +544,14 @@ async function cargarDocumental() {
       const {total, aportados, validados} = exp.avanceDocumental || {};
       const espera = aportados - validados;
       const estado = !total ? 'sin-checklist' : validados === total ? 'completos' : espera > 0 ? 'revision' : 'pendientes';
-      return {exp, total, aportados, validados, espera, estado};
+      return {exp,total,aportados,validados,espera,estado};
     });
-    for (const [id, estado] of [['doc-revision','revision'],['doc-pendientes','pendientes'],['doc-completos','completos']]) {
-      document.getElementById(id).textContent = filas.filter(f => f.estado === estado).length;
-    }
-    const orden = Object.keys(estados);
-    filas.sort((a,b) => orden.indexOf(a.estado) - orden.indexOf(b.estado));
+    const conChecklist=filas.filter(f=>f.total>0);
+    const promedio=conChecklist.length ? Math.round(conChecklist.reduce((acc,f)=>acc+100*f.aportados/f.total,0)/conChecklist.length)+' %' : 'Sin datos';
+    for(const [id,valor] of [['doc-total',filas.length],['doc-progreso',promedio],['doc-revision',filas.filter(f=>f.espera>0).length],['doc-completos',filas.filter(f=>f.estado==='completos').length]]) document.getElementById(id).textContent=valor;
+    const orden=Object.keys(estados);
+    filas.sort((a,b)=>orden.indexOf(a.estado)-orden.indexOf(b.estado));
+    const metrica=(n,t,label,tono)=>{const pct=Math.round(100*n/t);return `<div class="doc-metrica ${tono}"><span><b>${pct} %</b> ${label}</span><progress value="${n}" max="${t}" aria-label="${label}: ${n} de ${t}"></progress></div>`;};
     const pintar = () => {
       const q = buscar.value.trim().toLocaleLowerCase('es');
       const visibles = filas.filter(({exp,estado}) => (!filtro.value || estado === filtro.value) && [exp.nombre,exp.codigo,exp.email].some(x => String(x || '').toLocaleLowerCase('es').includes(q)));
@@ -559,8 +560,8 @@ async function cargarDocumental() {
       vacio.textContent = filas.length ? 'No hay expedientes que coincidan. Prueba a limpiar los filtros.' : 'Todavía no hay expedientes en Documental.';
       tbody.innerHTML = visibles.map(({exp,total,aportados,validados,espera,estado}) => `<tr>
         <td data-label="Expediente"><div><strong>${escapeHtml(exp.nombre)}</strong>${exp.codigo ? `<small>${escapeHtml(exp.codigo)}</small>` : ''}</div></td>
-        <td data-label="Checklist"><div>${total ? `<strong>${validados} de ${total} validados</strong><small>${aportados} de ${total} aportados</small>` : '<span>Sin requisitos obligatorios</span>'}</div></td>
-        <td data-label="Prioridad"><div><span class="badge ${estados[estado][1]}">${estados[estado][0]}</span>${espera > 0 ? `<small>${espera} ${espera === 1 ? 'requisito por revisar' : 'requisitos por revisar'}</small>` : ''}</div></td>
+        <td data-label="Checklist"><div>${total ? metrica(aportados,total,'aportado','doc-subido')+metrica(validados,total,'validado','doc-validado') : '<span>Sin requisitos obligatorios</span>'}</div></td>
+        <td data-label="Seguimiento"><div>${espera>0 ? `<span class="doc-senal exp-amber">${espera} ${espera===1?'requisito':'requisitos'} por revisar por Debify</span>` : `<span class="doc-senal ${estado==='completos'?'exp-green':'exp-doc'}">${estados[estado][0]}</span>`}</div></td>
         <td data-label="Fase"><div><span class="badge badge-fase">${escapeHtml(etiquetaFase(exp.fase,fases))}</span><small>${badgeEstado(exp.estado)}</small></div></td>
         <td><button type="button" class="btn-secondary" data-id="${Number(exp.id)}" aria-label="Abrir checklist de ${escapeHtml(exp.nombre)}">Abrir checklist</button></td></tr>`).join('');
     };
