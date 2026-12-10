@@ -477,39 +477,63 @@ async function cargarPrepararDemandas() {
   } catch (err) { estado.textContent = 'No se ha podido cargar la cola. Vuelve a abrir Preparar demandas para reintentar.'; }
 }
 
+let cargaDocumental = 0;
 async function cargarDocumental() {
-  const [{ expedientes }, fases] = await Promise.all([api('/expedientes'), obtenerFases()]);
+  const turno = ++cargaDocumental;
   const tbody = document.getElementById('tabla-documental');
   const vacio = document.getElementById('documental-vacio');
-
+  const recuento = document.getElementById('recuento-documental');
   const buscar = document.getElementById('buscar-documental');
   const filtro = document.getElementById('filtro-documental');
-  const porcentaje = (exp) => Math.min(100, Math.max(0, Number(exp.porcentaje) || 0));
-  const completo = exp => porcentaje(exp) === 100;
-  const totalCompletos = expedientes.filter(completo).length;
-  document.getElementById('doc-total').textContent = expedientes.length;
-  document.getElementById('doc-completos').textContent = totalCompletos;
-  document.getElementById('doc-pendientes').textContent = expedientes.length - totalCompletos;
-  const pintar = () => {
-    const q = buscar.value.trim().toLocaleLowerCase('es');
-    const visibles = expedientes.filter(exp => (filtro.value === '' || completo(exp) === (filtro.value === 'completos')) && [exp.nombre,exp.codigo,exp.email].some(x=>String(x||'').toLocaleLowerCase('es').includes(q)));
-    document.getElementById('recuento-documental').textContent=`${visibles.length} de ${expedientes.length} expedientes`;
-    vacio.classList.toggle('hidden',visibles.length > 0);
-    vacio.textContent = expedientes.length ? 'No hay expedientes que coincidan con estos filtros.' : 'Todavía no hay expedientes. Puedes crearlos en Expedientes.';
-    tbody.innerHTML = visibles.map(exp=>`<tr data-id="${exp.id}" class="fila-expediente">
-      <td data-label="Cliente"><strong>${escapeHtml(exp.nombre)}</strong>${exp.codigo?`<small>${escapeHtml(exp.codigo)}</small>`:''}</td>
-      <td data-label="Aportado"><div class="doc-avance"><span class="doc-carril ${completo(exp)?'completo':''}" aria-hidden="true"><span style="width:${porcentaje(exp)}%"></span></span><strong>${porcentaje(exp)}%</strong></div><small>${completo(exp)?'Aportación completa':'Pendiente de aportar'}</small></td>
-      <td data-label="Estado">${badgeEstado(exp.estado)}</td>
-      <td data-label="Fase"><span class="badge badge-fase">${escapeHtml(etiquetaFase(exp.fase,fases))}</span></td>
-      <td><button type="button" class="btn-secondary" data-id="${exp.id}" data-origen="documental">Abrir ficha</button></td></tr>`).join('');
+  const limpiar = document.getElementById('doc-limpiar');
+  const estados = {
+    revision: ['Por revisar', 'badge-redaccion'],
+    pendientes: ['Por aportar o corregir', 'badge-fase'],
+    completos: ['Obligatorios validados', 'badge-completo'],
+    'sin-checklist': ['Sin requisitos obligatorios', 'badge-fase'],
   };
-  buscar.oninput=pintar;
-  filtro.onchange=pintar;
-  tbody.onclick=e=>{
-    const id=Number(e.target.closest('tr[data-id]')?.dataset.id);
-    if(id) abrirDetalle(id,'documental');
-  };
-  pintar();
+  recuento.textContent = 'Cargando Documental…';
+  vacio.classList.add('hidden');
+  tbody.replaceChildren();
+  buscar.oninput = filtro.onchange = limpiar.onclick = null;
+  for (const id of ['doc-revision', 'doc-pendientes', 'doc-completos']) document.getElementById(id).textContent = '…';
+  try {
+    const [{ expedientes }, fases] = await Promise.all([api('/expedientes'), obtenerFases()]);
+    if (turno !== cargaDocumental) return;
+    const filas = expedientes.map(exp => {
+      const {total, aportados, validados} = exp.avanceDocumental || {};
+      const espera = aportados - validados;
+      const estado = !total ? 'sin-checklist' : validados === total ? 'completos' : espera > 0 ? 'revision' : 'pendientes';
+      return {exp, total, aportados, validados, espera, estado};
+    });
+    for (const [id, estado] of [['doc-revision','revision'],['doc-pendientes','pendientes'],['doc-completos','completos']]) {
+      document.getElementById(id).textContent = filas.filter(f => f.estado === estado).length;
+    }
+    const orden = Object.keys(estados);
+    filas.sort((a,b) => orden.indexOf(a.estado) - orden.indexOf(b.estado));
+    const pintar = () => {
+      const q = buscar.value.trim().toLocaleLowerCase('es');
+      const visibles = filas.filter(({exp,estado}) => (!filtro.value || estado === filtro.value) && [exp.nombre,exp.codigo,exp.email].some(x => String(x || '').toLocaleLowerCase('es').includes(q)));
+      recuento.textContent = `${visibles.length} de ${filas.length} expedientes`;
+      vacio.classList.toggle('hidden', visibles.length > 0);
+      vacio.textContent = filas.length ? 'No hay expedientes que coincidan. Prueba a limpiar los filtros.' : 'Todavía no hay expedientes en Documental.';
+      tbody.innerHTML = visibles.map(({exp,total,aportados,validados,espera,estado}) => `<tr>
+        <td data-label="Expediente"><div><strong>${escapeHtml(exp.nombre)}</strong>${exp.codigo ? `<small>${escapeHtml(exp.codigo)}</small>` : ''}</div></td>
+        <td data-label="Checklist"><div>${total ? `<strong>${validados} de ${total} validados</strong><small>${aportados} de ${total} aportados</small>` : '<span>Sin requisitos obligatorios</span>'}</div></td>
+        <td data-label="Prioridad"><div><span class="badge ${estados[estado][1]}">${estados[estado][0]}</span>${espera > 0 ? `<small>${espera} ${espera === 1 ? 'requisito por revisar' : 'requisitos por revisar'}</small>` : ''}</div></td>
+        <td data-label="Fase"><div><span class="badge badge-fase">${escapeHtml(etiquetaFase(exp.fase,fases))}</span><small>${badgeEstado(exp.estado)}</small></div></td>
+        <td><button type="button" class="btn-secondary" data-id="${Number(exp.id)}" aria-label="Abrir checklist de ${escapeHtml(exp.nombre)}">Abrir checklist</button></td></tr>`).join('');
+    };
+    buscar.oninput = filtro.onchange = pintar;
+    limpiar.onclick = () => { buscar.value = ''; filtro.value = ''; pintar(); buscar.focus(); };
+    tbody.onclick = e => {
+      const id = Number(e.target.closest('button[data-id]')?.dataset.id);
+      if (id) abrirDetalle(id,'documental');
+    };
+    pintar();
+  } catch {
+    if (turno === cargaDocumental) recuento.textContent = 'No se pudo cargar Documental. Vuelve a abrir la vista para intentarlo de nuevo.';
+  }
 }
 
 function escapeHtml(str) {
@@ -1592,4 +1616,4 @@ if (ES_ENLACE_RESTABLECER) {
   if (valido) document.getElementById('restablecer-nueva').focus();
 } else {
   intentarEntrar();
-          }
+}
