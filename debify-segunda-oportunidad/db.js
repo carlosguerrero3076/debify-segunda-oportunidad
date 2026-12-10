@@ -167,6 +167,12 @@ try {
 } catch (err) {
   // ya existe la columna
 }
+// Datos opcionales del alta interna. No determinan la fase del expediente.
+const columnasAlta = new Set(db.prepare('PRAGMA table_info(expedientes)').all().map(c => c.name));
+if (!columnasAlta.has('razon_social')) db.exec('ALTER TABLE expedientes ADD COLUMN razon_social TEXT');
+if (!columnasAlta.has('tipo_previsto')) db.exec('ALTER TABLE expedientes ADD COLUMN tipo_previsto TEXT');
+const TIPOS_PREVISTOS = Object.freeze({ lso_sin_masa: 'LSO sin masa', lso_con_masa: 'LSO con masa', concurso_empresa: 'Concurso de empresa' });
+
 // --- Migracion: validacion de cada respuesta por el equipo (% validado) ---
 try {
   db.exec('ALTER TABLE respuestas ADD COLUMN validado_at TEXT');
@@ -462,6 +468,22 @@ function crearExpediente({ nombre, email, telefono, abogado, dni, domicilio, deu
   if (codigo) db.prepare('UPDATE expedientes SET codigo = ? WHERE id = ?').run(String(codigo).trim().toUpperCase(), id);
   registrarAuditoria(id, 'sistema', 'expediente_creado', `Alta de expediente para ${email}`);
   return getExpedientePorId(id);
+}
+
+function crearExpedienteEquipo(datos, { razonSocial, tipoPrevisto, comentario, actor }) {
+  db.exec('SAVEPOINT alta_equipo');
+  try {
+    const exp = crearExpediente(datos);
+    db.prepare('UPDATE expedientes SET razon_social = ?, tipo_previsto = ? WHERE id = ?').run(razonSocial || null, tipoPrevisto || null, exp.id);
+    if (comentario) crearComentario(exp.id, actor, comentario);
+    const resultado = getExpedientePorId(exp.id);
+    db.exec('RELEASE alta_equipo');
+    return resultado;
+  } catch (err) {
+    db.exec('ROLLBACK TO alta_equipo');
+    db.exec('RELEASE alta_equipo');
+    throw err;
+  }
 }
 
 function actualizarDatosCliente(id, { dni, domicilio, deuda_total }, actor = 'abogado') {
@@ -1066,6 +1088,8 @@ module.exports = {
   actualizarItem,
   eliminarItem,
   crearExpediente,
+  crearExpedienteEquipo,
+  TIPOS_PREVISTOS,
   actualizarDatosCliente,
   getExpedientePorId,
   getExpedientePorToken,
