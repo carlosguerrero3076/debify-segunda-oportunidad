@@ -36,10 +36,11 @@ function barra(label, n, color = '') {
 function verPasos(p) {
   const d = p.documentacion;
   const doc = enlaceDocumental(p);
+  const acciones = d.pendientes.length + d.aCorregir.length;
   return `${titulo('Próximos pasos y documental','Consulta qué toca ahora y sube los documentos de tu expediente.')}
     <div class="grid-portal">
       <article class="tarjeta"><h3>Qué toca ahora</h3>${p.proximosPasos.length ? `<ol class="pasos">${p.proximosPasos.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>` : '<p class="muted">Tu equipo aún no ha publicado los próximos pasos.</p>'}
-        ${doc ? `<a class="btn" href="${esc(doc)}">Abrir documental <span aria-hidden="true">→</span></a>` : ''}
+        ${doc ? `<p class="muted">En Documental puedes completar datos y subir archivos. Usa «Más info» cuando no sepas qué te piden.</p><a class="btn" href="${esc(doc)}">${acciones ? 'Continuar documentación' : 'Consultar documentación'} <span aria-hidden="true">→</span></a>` : ''}
       </article>
       <article class="tarjeta"><h3>Progreso de documentación</h3><div class="metricas">
         ${barra('Aportada por ti', d.porcentajeAportado)}${barra('Validada por el equipo', d.porcentajeValidado, 'verde')}</div>
@@ -60,10 +61,10 @@ function verPendientes(p) {
 }
 function verPresupuesto(p) {
   const propuestas = p.propuestas || [];
-  return `${titulo('Presupuesto del proceso','Consulta el presupuesto y su estado.')}
+  return `${titulo('Presupuesto del proceso','Consulta las propuestas de honorarios que ya has aceptado.')}
     <article class="tarjeta"><h3>Presupuesto firmado</h3><p class="muted">No hay una copia firmada disponible en este portal. Si la necesitas, contacta con tu equipo de Debify.</p></article>
-    ${propuestas.length ? `<article class="tarjeta seccion"><h3>Aceptaciones registradas en Debify</h3><p class="muted">Estas copias muestran la aceptación online; no sustituyen el documento firmado.</p>
-      <ul class="lista">${propuestas.map((v) => `<li><span class="estado-presupuesto">Aceptación online</span> ${fecha(v.aceptada_at)} <button type="button" class="btn-sec abrir-presupuesto" data-propuesta="${Number(v.id)}">Ver copia de la aceptación</button><div class="detalle-presupuesto" aria-live="polite"></div></li>`).join('')}</ul></article>` : ''}`;
+    ${propuestas.length ? `<article class="tarjeta seccion"><h3>Aceptaciones registradas en Debify</h3><p class="muted">Estas copias muestran la propuesta y su aceptación online; no sustituyen el documento firmado. Para ver o aceptar una propuesta pendiente, usa el enlace de su correo.</p>
+      <ul class="lista">${propuestas.map((v) => `<li><span class="estado-presupuesto">Aceptación online</span> ${fecha(v.aceptada_at)} <button type="button" class="btn-sec abrir-presupuesto" data-propuesta="${Number(v.id)}">Ver copia de la aceptación</button><div class="detalle-presupuesto" aria-live="polite"></div></li>`).join('')}</ul></article>` : '<article class="tarjeta seccion"><h3>Propuestas de honorarios</h3><p class="muted">Todavía no hay aceptaciones registradas. Si has recibido una propuesta pendiente, puedes leerla y aceptarla desde el enlace de su correo.</p></article>'}`;
 }
 function verEstado(p) {
   const pg = p.pagos;
@@ -145,7 +146,14 @@ $('perfiles').addEventListener('click', async (e) => {
     const texto = document.createElement('pre');
     texto.className = 'texto-presupuesto';
     texto.textContent = propuesta.texto;
-    detalle.replaceChildren(info,texto);
+    const resumen = window.resumenHonorarios(propuesta.texto);
+    const nodos = [info];
+    if (resumen) {
+      const datos = document.createElement('p');
+      datos.append(document.createTextNode(resumen.total), document.createElement('br'), document.createTextNode(resumen.pago));
+      nodos.push(datos);
+    }
+    detalle.replaceChildren(...nodos, texto);
   } catch { detalle.textContent = 'No se ha podido abrir esta copia. Vuelve a intentarlo.'; }
   finally { boton.disabled = false; }
 });
