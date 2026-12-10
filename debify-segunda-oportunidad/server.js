@@ -20,6 +20,7 @@ const db = require('./db');
 const { enviarEmail } = require('./lib/mailer');
 const { crearZip } = require('./lib/zip');
 const auth = require('./lib/auth');
+const chat = require('./lib/chat');
 const restablecimiento = require('./lib/restablecimiento');
 const { comprobarAvisosValidacion, comprobarTodosAvisosValidacion } = require('./lib/avisos-validacion');
 const { correoAltaDocumental } = require('./lib/correo-alta-documental');
@@ -255,6 +256,11 @@ async function handleAdminApi(req, res, url) {
 
   const parts = url.pathname.split('/').filter(Boolean); // ['api','admin', ...]
   const sub = parts.slice(2); // tras 'api','admin'
+  // Chat solo con sesión individual. La pertenencia se aplica dentro del módulo.
+  if (sub[0] === 'chat') {
+    const r = await chat.ruta(req, url, sub, empleado, readJsonBody);
+    return sendJson(res, r.status, r.data);
+  }
   const permiso = permisoRuta(req.method, sub);
   if (!accesoAreaAdmin(empleado.rol, req.method, sub) || !auth.tienePermiso(empleado.rol, permiso)) {
     return sendError(res, 403, `Tu rol (${auth.ROLES[empleado.rol]?.label || empleado.rol}) no tiene permiso para esta acción`);
