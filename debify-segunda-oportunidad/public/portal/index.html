@@ -4,29 +4,45 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta name="robots" content="noindex" />
-<title>Debify · Mi área privada</title>
+<title>Debify · Acceso privado de clientes</title>
 <link rel="stylesheet" href="/cliente/cliente.css" />
-<link rel="stylesheet" href="/portal/portal.css" />
+<link rel="stylesheet" href="/portal/portal.css?v=panel-1" />
 </head>
 <body>
-  <!-- Acceso por email -->
   <div id="pantalla-acceso" class="pantalla hidden">
-    <form id="form-acceso" class="card">
-      <h1>Mi área privada</h1>
-      <p class="muted">Escribe el email con el que te diste de alta en Debify. Te enviaremos un enlace para entrar (caduca en 30 minutos y solo sirve una vez).</p>
+    <form id="form-acceso" class="acceso-card">
+      <div class="logo">D</div>
+      <p class="eyebrow">Debify</p>
+      <h1>Acceso privado de clientes</h1>
+      <p class="muted">Consulta tu expediente y sigue los próximos pasos. Te enviaremos un enlace de un solo uso que caduca en 30 minutos.</p>
+      <label for="acceso-email">Correo electrónico</label>
       <input type="email" id="acceso-email" placeholder="tu@email.com" autocomplete="email" required />
       <button type="submit" class="btn">Enviarme el enlace</button>
-      <p id="acceso-msg" class="muted hidden"></p>
+      <p id="acceso-msg" class="muted hidden" role="status"></p>
     </form>
   </div>
-
-  <div id="app" class="hidden">
-    <header class="topbar">
-      <div class="brand">Debify <button id="btn-salir" class="enlace" type="button">Salir</button></div>
-    </header>
-    <main id="perfiles"></main>
+  <div id="pantalla-invitacion" class="pantalla hidden">
+    <div class="acceso-card">
+      <div class="logo" aria-hidden="true">D</div>
+      <h1>Acceso privado de clientes</h1>
+      <p class="muted">Abre el expediente para el que recibiste la invitación.</p>
+      <button id="btn-invitacion" class="btn" type="button">Entrar en mi expediente</button>
+    </div>
   </div>
-
-  <script src="/portal/portal.js"></script>
+  <div id="app" class="hidden portal-shell">
+    <aside class="panel-lateral">
+      <div class="portal-marca"><div class="logo" aria-hidden="true">D</div><div><strong>Debify</strong><small>Acceso privado de clientes</small></div></div>
+      <label id="selector-etiqueta" class="selector hidden" for="expediente-activo">Expediente <select id="expediente-activo"></select></label>
+      <nav aria-label="Menú del expediente" id="menu-panel">
+        <button type="button" data-seccion="presupuesto"><span>01</span> Presupuesto del proceso</button>
+        <button type="button" data-seccion="pasos"><span>02</span> Próximos pasos y documental</button>
+        <button type="button" data-seccion="pendientes"><span>03</span> Pendientes</button>
+        <button type="button" data-seccion="estado"><span>04</span> Estado del proceso y pagos</button>
+      </nav>
+      <button id="btn-salir" class="salir" type="button">Cerrar sesión <span aria-hidden="true">↗</span></button>
+    </aside>
+    <main id="perfiles" aria-label="Expediente"></main>
+  </div>
+  <script src="/portal/portal.js?v=panel-2"></script>
 </body>
 </html>

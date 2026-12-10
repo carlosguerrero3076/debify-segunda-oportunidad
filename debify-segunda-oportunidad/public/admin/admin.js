@@ -632,7 +632,10 @@ async function renderDetalle(id) {
   `;
 
   cont.innerHTML = esDocumental
-    ? `${cabecera}${progreso.bloques.map((b) => renderBloqueDetalle(id, b)).join('')}`
+    ? `${cabecera}${progreso.bloques.map((b) => renderBloqueDetalle(id, b)).join('')}
+       <div class="detalle-acciones">
+         <button type="button" class="btn-secondary" id="btn-descargar-zip-final">Descargar todos los documentos (.zip)</button>
+       </div>`
     : `${cabecera}
        ${renderFichaCliente(id, expediente)}
        ${renderComentarios(comentariosRes.comentarios)}
@@ -649,9 +652,9 @@ async function renderDetalle(id) {
       navigator.clipboard?.writeText(link);
       alert('Enlace copiado:\n' + link);
     });
-    document.getElementById('btn-descargar-zip').addEventListener('click', () => {
-      window.open(`/api/admin/expedientes/${id}/descargar`, '_blank');
-    });
+    const descargarZip = () => { window.open(`/api/admin/expedientes/${id}/descargar`, '_blank', 'noopener'); };
+    document.getElementById('btn-descargar-zip').addEventListener('click', descargarZip);
+    document.getElementById('btn-descargar-zip-final').addEventListener('click', descargarZip);
     document.getElementById('btn-marcar-redaccion')?.addEventListener('click', async () => {
       await api(`/expedientes/${id}/marcar-redaccion`, { method: 'POST', body: '{}' });
       renderDetalle(id);
