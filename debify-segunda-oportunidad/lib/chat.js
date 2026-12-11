@@ -1,6 +1,6 @@
 'use strict';
 const {db,nowIso,registrarAuditoria}=require('../db');
-const canales=[['general','General','Noticias y anuncios del despacho.'],['urgente-abogados','Urgente Abogados','Coordinación urgente del equipo jurídico.'],['administracion-recobro','Administración Recobro','Coordinación de administración y recobro.'],['ventas','Ventas','Coordinación del equipo comercial.'],['formacion','Formación','Material y consultas de formación.']];
+const canales=[['general','General','Noticias y anuncios del despacho.'],['urgente-abogados','Urgente Abogados','Coordinación urgente del equipo jurídico.'],['administracion-recobro','Administración Recobro','Coordinación de administración y recobro.'],['ventas','Ventas','Coordinación del equipo comercial.'],['formacion','Formación','Material y consultas de formación.'],['documental','Documental','Coordinación del equipo de documental.']];
 const canalPorId=new Map(canales.map(([id,nombre,descripcion])=>[id,{id,nombre,descripcion}]));
 
 db.exec(`
