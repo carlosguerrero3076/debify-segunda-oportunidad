@@ -309,6 +309,83 @@ const FASES = [
   { value: 'denegacion', label: 'Denegación' },
 ];
 
+// Etiquetas públicas explícitas: el portal no serializa el texto de fase del panel de cobros.
+const FASES_CLIENTE = new Map([
+  ['documental', 'Recopilación de documentación'],
+  ['documentacion_completa', 'Documentación completa'],
+  ['redaccion_demanda', 'Redacción de demanda'],
+  ['demanda_presentada', 'Demanda presentada'],
+  ['proceso_en_marcha', 'Proceso en marcha'],
+  ['nombramiento_ac', 'Nombramiento de administración concursal'],
+  ['solicitud_epi', 'Solicitud de exoneración'],
+  ['concesion_exoneracion', 'Exoneración concedida'],
+  ['denegacion', 'Exoneración denegada'],
+  ['sin_confirmar', 'Etapa por confirmar'],
+]);
+const FASES_TABLERO = [
+  { ...FASES[0], movible: true },
+  { value: 'documentacion_completa', label: 'Documentación completa', movible: false },
+  ...FASES.slice(1).map(f => ({ ...f, movible: true })),
+  { value: 'sin_confirmar', label: 'Por confirmar', movible: false },
+].map(f => ({ ...f, etiquetaCliente: FASES_CLIENTE.get(f.value) }));
+
+function normalizarFase(fase) {
+  return fase.trim().normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/\s+/g, ' ');
+}
+const FASES_LEGADAS = new Map(FASES.flatMap(f => [[f.value, f.value], [normalizarFase(f.label), f.value], [normalizarFase(FASES_CLIENTE.get(f.value)), f.value]]));
+const cambiosDeFase = db.prepare(`SELECT id, created_at FROM auditoria WHERE expediente_id = ? AND accion = 'fase_cambiada' ORDER BY id DESC LIMIT 1`);
+const resumenPorCodigo = db.prepare('SELECT * FROM panel_resumen WHERE codigo = ?');
+const obligatoriosTablero = db.prepare('SELECT COUNT(*) AS total FROM items WHERE obligatorio <> 0');
+const validadosTablero = db.prepare(`SELECT COUNT(*) AS total FROM respuestas AS r JOIN items AS i ON i.id = r.item_id
+  WHERE r.expediente_id = ? AND i.obligatorio <> 0 AND r.estado = 'aportado' AND r.validado_at IS NOT NULL AND r.validado_at <> ''`);
+
+function resumenPropioPorCodigo(exp) {
+  const fila = exp.codigo && resumenPorCodigo.get(String(exp.codigo).toUpperCase());
+  if (!fila || (fila.email && fila.email.toLowerCase() !== String(exp.email || '').toLowerCase())) return null;
+  try { return { ...JSON.parse(fila.datos_json), codigo: fila.codigo, actualizado_at: fila.actualizado_at }; } catch { return null; }
+}
+
+function etapaExpediente(exp, { panel = resumenPropioPorCodigo(exp), cambio = cambiosDeFase.get(exp.id), progreso, totalObligatorios } = {}) {
+  let value = FASES.some(f => f.value === exp.fase) ? exp.fase : 'sin_confirmar';
+  let actualizado = cambio?.created_at ?? null;
+  // Antes de la primera decisión local, conservar etapas históricas conocidas sin copiar texto libre.
+  const anterior = panel?.fase;
+  if (!cambio && anterior != null && anterior !== '') {
+    const legada = typeof anterior === 'string' ? normalizarFase(anterior) : '';
+    value = FASES_LEGADAS.get(legada) || (legada === 'documentacion completa' || legada === 'documentacion_completa' ? 'documental' : 'sin_confirmar');
+    actualizado = value === 'sin_confirmar' ? null : panel.actualizado_at;
+  }
+  if (value === 'documental') {
+    const total = progreso?.totalObligatorios ?? totalObligatorios ?? obligatoriosTablero.get().total;
+    if (total > 0 && (progreso?.validadosObligatorios ?? validadosTablero.get(exp.id).total) === total) {
+      value = 'documentacion_completa';
+      actualizado = null; // la fecha de una fase jurídica no fecha la validación de todo el checklist
+    } else if (!cambio && typeof anterior === 'string' && ['documentacion completa', 'documentacion_completa'].includes(normalizarFase(anterior))) {
+      value = 'sin_confirmar';
+      actualizado = null;
+    }
+  }
+  return { value, label: FASES_CLIENTE.get(value), actualizado, revision: cambio?.id ?? 0 };
+}
+
+function seguimientoExpediente(exp, progreso) {
+  const { value, label, actualizado, revision } = etapaExpediente(exp, { progreso });
+  return { value, label, actualizado, revision, etiquetaEquipo: FASES_TABLERO.find(f => f.value === value).label };
+}
+
+function listarExpedientesAbogados() {
+  const totalObligatorios = obligatoriosTablero.get().total;
+  const cambios = new Map(db.prepare(`SELECT a.expediente_id, a.id, a.created_at FROM auditoria AS a
+    JOIN (SELECT MAX(id) AS id FROM auditoria WHERE accion = 'fase_cambiada' GROUP BY expediente_id) AS ultimo ON ultimo.id = a.id`).all()
+    .map(a => [a.expediente_id, a]));
+  return db.prepare('SELECT id,nombre,codigo,abogado,fase,email FROM expedientes ORDER BY created_at DESC, id DESC').all()
+    .map(exp => {
+      const { id, nombre, codigo, abogado } = exp;
+      const { value, revision } = etapaExpediente(exp, { totalObligatorios, cambio: cambios.get(id) ?? null });
+      return { id, nombre, codigo, abogado, etapa: value, revision };
+    });
+}
+
 // --- Checklist documental "definitivo" (formulario PARALLEL_CLIENTES - sept.
 // 2026), editable luego desde el panel de Configuración. Se usa tanto para
 // sembrar una base de datos nueva y vacia como para poder restablecer una ya
@@ -558,10 +635,30 @@ function tocarActividad(id) {
 }
 
 function actualizarFase(id, fase) {
-  if (!FASES.some((f) => f.value === fase)) {
-    throw new Error(`Fase desconocida: ${fase}`);
-  }
+  if (!FASES.some((f) => f.value === fase)) throw new Error('Fase desconocida');
   db.prepare('UPDATE expedientes SET fase = ? WHERE id = ?').run(fase, id);
+}
+
+function cambiarFaseConAuditoria(id, fase, actor, esperada) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const exp = getExpedientePorId(id);
+    let resultado = 'no_encontrado';
+    if (exp) {
+      const actual = etapaExpediente(exp);
+      if (esperada && (esperada.etapa !== actual.value || esperada.revision !== actual.revision)) resultado = 'desactualizado';
+      else {
+        actualizarFase(id, fase);
+        registrarAuditoria(id, actor, 'fase_cambiada', fase);
+        resultado = { seguimiento: seguimientoExpediente({ ...exp, fase }) };
+      }
+    }
+    db.exec('COMMIT');
+    return resultado;
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
 }
 
 // ---------- Comentarios internos (solo visibles para el equipo, nunca para el cliente) ----------
@@ -1072,29 +1169,20 @@ function perfilCliente(exp, { soloCodigoPanel = false } = {}) {
   const fase = FASES.find((f) => f.value === exp.fase) || FASES[0];
   // En el área privada no asociamos pagos o estado por solo correo. Una
   // misma dirección puede tener varios expedientes independientes.
-  let panel = null;
-  if (soloCodigoPanel) {
-    const fila = exp.codigo && db.prepare('SELECT * FROM panel_resumen WHERE codigo = ?').get(String(exp.codigo).toUpperCase());
-    if (fila && (!fila.email || fila.email.toLowerCase() === String(exp.email || '').toLowerCase())) {
-      try { panel = { ...JSON.parse(fila.datos_json), codigo: fila.codigo, actualizado_at: fila.actualizado_at }; } catch {}
-    }
-  } else {
-    panel = getResumenPanelDeExpediente(exp);
-  }
-  // Una fase guardada expresamente en Debify tiene prioridad en el portal del cliente.
-  // El resumen sincronizado sigue siendo la fuente de pagos y sirve de respaldo para la fase anterior.
-  const cambioLocal = soloCodigoPanel ? db.prepare(`SELECT created_at FROM auditoria
-    WHERE expediente_id = ? AND accion = 'fase_cambiada' ORDER BY id DESC LIMIT 1`).get(exp.id) : null;
-  const faseVisible = cambioLocal
-    ? { value: fase.value, label: fase.label, actualizado: cambioLocal.created_at }
-    : { value: fase.value, label: panel?.fase || fase.label, actualizado: panel?.fase ? panel.actualizado_at : null };
-  const faseSincronizadaDistinta = panel?.fase && panel.fase !== faseVisible.label;
+  const panel = soloCodigoPanel ? resumenPropioPorCodigo(exp) : getResumenPanelDeExpediente(exp);
+  const cambioLocal = soloCodigoPanel ? cambiosDeFase.get(exp.id) : null;
+  // Mantener el criterio previo de compatibilidad de los próximos pasos ya publicados.
+  // No reutilizar ese texto como etiqueta pública ni vincularlo al tablero.
+  const etiquetaAnterior = cambioLocal ? fase.label : panel?.fase || fase.label;
+  const faseConSeguimiento = etapaExpediente(exp, { panel: soloCodigoPanel ? panel : resumenPropioPorCodigo(exp), cambio: soloCodigoPanel ? cambioLocal : cambiosDeFase.get(exp.id), progreso });
+  const faseVisible = { value: faseConSeguimiento.value, label: faseConSeguimiento.label, actualizado: faseConSeguimiento.actualizado };
+  const faseSincronizadaDistinta = panel?.fase && panel.fase !== etiquetaAnterior;
   const pasos = [];
   if (aCorregir.length) pasos.push(aCorregir.length === 1 ? 'Corrige el documento que te hemos devuelto.' : `Corrige los ${aCorregir.length} documentos que te hemos devuelto.`);
   if (pendientes.length) pasos.push(pendientes.length === 1 ? 'Aporta el documento obligatorio pendiente.' : `Aporta los ${pendientes.length} documentos obligatorios pendientes.`);
   if (enRevision.length) pasos.push(enRevision.length === 1 ? 'El equipo está revisando un documento que ya has subido.' : `El equipo está revisando ${enRevision.length} documentos que ya has subido.`);
   if (panel && !faseSincronizadaDistinta && Array.isArray(panel.proximos_pasos)) panel.proximos_pasos.forEach((p) => pasos.push(String(p)));
-  if (faseVisible.label === fase.label && (fase.value !== 'redaccion_demanda' || cambioLocal || !soloCodigoPanel)) pasos.push(PASOS_POR_FASE[fase.value]);
+  if (etiquetaAnterior === fase.label && (fase.value !== 'redaccion_demanda' || cambioLocal || !soloCodigoPanel)) pasos.push(PASOS_POR_FASE[fase.value]);
   return {
     expediente: { id: exp.id, codigo: exp.codigo || (panel && panel.codigo) || null, nombre: exp.nombre, alta: exp.created_at },
     fase: faseVisible,
@@ -1148,7 +1236,11 @@ module.exports = {
   upsertRespuesta,
   calcularProgreso,
   FASES,
+  FASES_TABLERO,
+  listarExpedientesAbogados,
+  seguimientoExpediente,
   actualizarFase,
+  cambiarFaseConAuditoria,
   crearComentario,
   listarComentarios,
   crearPropuesta,

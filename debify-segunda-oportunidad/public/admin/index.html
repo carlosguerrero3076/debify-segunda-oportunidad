@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/admin/expedientes.css?v=lista-3" />
   <link rel="stylesheet" href="/admin/propuestas-documental.css?v=2" />
   <link rel="stylesheet" href="/admin/ux-admin-ampliado.css?v=subidas-documental-1" />
+  <link rel="stylesheet" href="/admin/tablero-expedientes.css?v=1" />
   <link rel="stylesheet" href="/admin/chat.css?v=1" />
 </head>
 <body>
@@ -84,7 +85,8 @@
             <button class="nav-btn nav-area-sub hidden" data-view="propuestas">Propuestas de honorarios</button>
           </div>
           <div class="sidebar-seccion nav-area" id="nav-abogados-grupo">
-            <button class="nav-btn hidden" data-view="abogados">Abogados</button>
+            <button class="nav-btn hidden" data-view="abogados" aria-controls="view-abogados">Abogados</button>
+            <button class="nav-btn nav-area-sub hidden" data-view="abogados" aria-controls="view-abogados" data-tablero-nav>Expedientes</button>
             <button class="nav-btn nav-area-sub hidden" data-view="preparar-demandas">Redactar demandas</button>
           </div>
           <div class="sidebar-seccion"><button class="nav-btn hidden" data-view="chat">Chat interno</button></div>
@@ -165,12 +167,25 @@
         </section>
 
         <section id="view-abogados" class="view hidden">
-          <header class="exp-hero panel-hero"><div><p class="exp-kicker">Debify · Área jurídica</p><h2>Abogados</h2><p>Abre un expediente jurídico o consulta qué casos están listos para redactar.</p></div><button type="button" id="abg-ir-redactar" class="btn-primary">Redactar demandas</button></header>
-          <div class="exp-lista panel-lista abg-lista">
-            <div class="exp-filtros"><label>Buscar expediente jurídico<input id="abg-buscar" type="search" placeholder="Nombre, código o abogado" autocomplete="off"></label></div>
-            <p class="exp-recuento" id="abg-estado" role="status"></p>
-            <table class="tabla" aria-label="Expedientes de Abogados"><thead><tr><th scope="col">Expediente</th><th scope="col">Fase</th><th scope="col">Abogado</th><th scope="col">Ficha</th></tr></thead><tbody id="abg-filas"></tbody></table>
-          </div>
+          <header class="exp-hero panel-hero"><div><p class="exp-kicker">Debify · Abogados</p><h2>Expedientes</h2><p>Ve en qué etapa está cada expediente. Al moverlo, el cliente verá la nueva etapa en su perfil privado.</p></div><button type="button" id="abg-ir-redactar" class="btn-primary">Redactar demandas</button></header>
+          <section class="abg-herramientas" aria-label="Filtros de expedientes">
+            <div class="abg-filtros">
+              <label>Buscar expediente<input id="abg-buscar" type="search" placeholder="Nombre, código o abogado" autocomplete="off"></label>
+              <label>Ver etapa<select id="abg-etapa"><option value="">Todas las etapas</option></select></label>
+            </div>
+            <p id="abg-estado" class="abg-recuento" role="status"></p>
+            <p id="abg-aviso" class="abg-mensaje" role="status" hidden></p>
+            <button type="button" id="abg-reintentar" class="btn-secondary" hidden>Volver a cargar</button>
+          </section>
+          <p class="abg-ayuda">“Documentación completa” se asigna automáticamente al validarse todos los requisitos obligatorios.<span class="abg-deslizar">Desplaza el tablero para ver más etapas, o elige una en el filtro.</span></p>
+          <div id="abg-tablero" class="abg-tablero" tabindex="0" role="region" aria-label="Tablero de expedientes por etapa"></div>
+          <dialog id="abg-confirmar" class="abg-dialogo" aria-labelledby="abg-confirmar-titulo" aria-describedby="abg-confirmar-texto">
+            <form method="dialog">
+              <h3 id="abg-confirmar-titulo">Confirmar cambio de etapa</h3>
+              <p id="abg-confirmar-texto"></p>
+              <div class="abg-dialogo-botones"><button value="cancelar" class="btn-secondary" autofocus>Cancelar</button><button value="mover" class="btn-primary">Mover expediente</button></div>
+            </form>
+          </dialog>
         </section>
         <section id="view-preparar-demandas" class="view hidden">
           <header class="exp-hero panel-hero"><div><p class="exp-kicker">Debify · Abogados</p><h2>Redactar demandas</h2><p>Revisa los expedientes de Debify listos para empezar y los que ya están en redacción.</p></div></header>
@@ -266,6 +281,6 @@
   </div>
 
   <script src="/admin/chat.js?v=1"></script>
-  <script src="/admin/admin.js?v=chat-interno-1"></script>
+  <script src="/admin/admin.js?v=expedientes-tablero-1"></script>
 </body>
 </html>

@@ -34,7 +34,7 @@ test('el registro de Honorarios conserva el ID, el borrador vacío y un único i
  const sock=net.createServer();await new Promise(r=>sock.listen(0,'127.0.0.1',r));const port=sock.address().port;await new Promise(r=>sock.close(r));
  const root=path.resolve(__dirname,'..'),dir=fs.mkdtempSync('/tmp/debify-honorarios-flujo-');const base=`http://127.0.0.1:${port}`,buzon=path.join(dir,'correo.jsonl'),env={PORT:String(port),BASE_URL:base,STORAGE_DIR:dir,BUZON_PRUEBA:buzon,RESEND_API_KEY:'simulado',DESTINO_FALLIDO:'fallo@example.invalid'};
  const node=(s)=>execFileSync(process.execPath,['-e',s],{env,cwd:root,encoding:'utf8'});
- node(`const d=require('./db'),a=require('./lib/auth');for(const rol of ['ventas','abogados'])d.crearEmpleado({email:rol+'@example.invalid',nombre:rol,rol,pass_hash:a.hashPassword('Ensayo local 2398'),debe_cambiar:0},'ensayo');for(const correo of ['cliente','fallo'])d.crearExpediente({nombre:'Ensayo '+correo,email:correo+'@example.invalid'});`);
+ node(`const d=require('./db'),a=require('./lib/auth');for(const rol of ['admin','ventas','abogados','documental'])d.crearEmpleado({email:rol+'@example.invalid',nombre:rol,rol,pass_hash:a.hashPassword('Ensayo local 2398'),debe_cambiar:0},'ensayo');for(const correo of ['cliente','fallo'])d.crearExpediente({nombre:'Ensayo '+correo,email:correo+'@example.invalid'});`);
  const app=spawn(process.execPath,['--require','./tests/fixtures/resend-falso.cjs','server.js'],{env,cwd:root});t.after(async()=>{if(app.exitCode===null&&app.signalCode===null){const end=once(app,'exit');app.kill();await end}fs.rmSync(dir,{recursive:true,force:true});});
  for(let i=0;i<100;i++){try{if((await fetch(base+'/api/auth/estado')).ok)break;}catch{}await new Promise(r=>setTimeout(r,25));}
  const call=(p,method='GET',j,cookie)=>fetch(base+p,{method,headers:{'Content-Type':'application/json','X-Requested-With':'debify',...(cookie?{Cookie:cookie}:{})},...(j?{body:JSON.stringify(j)}:{})});
@@ -43,6 +43,7 @@ test('el registro de Honorarios conserva el ID, el borrador vacío y un único i
  const clave=uuid(), crear=()=>call(ruta,'POST',{clave},cookie).then(r=>r.json());
  const [a,b]=await Promise.all([crear(),crear()]);assert.equal(a.propuesta.id,b.propuesta.id);assert.equal(a.propuesta.texto,'');assert.equal(a.propuesta.expediente_id,null);assert.equal(a.propuesta.estado_envio,'borrador');assert.equal(a.propuesta.token,undefined);
  const uri=ruta+'/'+a.propuesta.id;assert.equal((await call(uri,'GET',null,otro)).status,403);
+ assert.equal((await call(uri+'/detalle','GET',null,cookie)).status,404);
  const desdeOtra=await call(ruta,'GET',null,await login('ventas')).then(r=>r.json());assert.deepEqual(desdeOtra.propuestas.map(p=>p.id),[a.propuesta.id]);assert.equal(desdeOtra.propuestas[0].enviada_at,null);
  const enviar=(path,correo,revision=0)=>call(path+'/enviar','POST',{email_confirmado:correo,revision},cookie);
  assert.equal((await enviar(uri,'cliente@example.invalid')).status,400);assert.equal(fs.existsSync(buzon),false);
@@ -50,7 +51,22 @@ test('el registro de Honorarios conserva el ID, el borrador vacío y un único i
  assert.equal((await enviar(uri,'equivocado@example.invalid',1)).status,400);
  assert.equal((await enviar(uri,'cliente@example.invalid',0)).status,409);
  await Promise.all([enviar(uri,'cliente@example.invalid',1),enviar(uri,'cliente@example.invalid',1)]);
- const ok=await enviar(uri,'cliente@example.invalid').then(r=>r.json());assert.equal(ok.estado_envio,'confirmado');assert.equal((await call(uri,'GET',null,cookie)).status,404);
+ const ok=await enviar(uri,'cliente@example.invalid').then(r=>r.json());assert.equal(ok.estado_envio,'confirmado');
+ assert.equal((await call(uri,'GET',null,cookie)).status,404);
+ const detalleUri=uri+'/detalle';
+ for(const autorizado of [cookie,await login('admin')]){
+   const r=await call(detalleUri,'GET',null,autorizado);
+   assert.equal(r.status,200);
+   const payload=await r.json();
+   assert.deepEqual(Object.keys(payload.propuesta).sort(),['aceptada_at','estado','texto']);
+   assert.equal(payload.propuesta.texto,'Propuesta de ensayo');
+   assert.equal(payload.propuesta.aceptada_at,null);
+ }
+ for(const [c,code] of [[otro,403],[await login('documental'),403],[undefined,401]]){
+   const r=await call(detalleUri,'GET',null,c);
+   assert.equal(r.status,code);
+   assert.equal((await r.json()).propuesta,undefined);
+ }
  const bad=await call(ruta,'POST',{clave:uuid(),expediente_id:2,tipo:'libre',texto:'Propuesta de ensayo fallida'},cookie).then(r=>r.json());const uriBad=ruta+'/'+bad.propuesta.id;
  const fail=await enviar(uriBad,'fallo@example.invalid').then(r=>r.json());assert.equal(fail.estado_envio,'no_confirmado');assert.equal(fail.link,undefined);assert.equal((await enviar(uriBad,'fallo@example.invalid').then(r=>r.json())).estado_envio,'no_confirmado');
  const mails=fs.readFileSync(buzon,'utf8').trim().split('\n').map(s=>JSON.parse(s).to[0]);assert.deepEqual(mails,['cliente@example.invalid','fallo@example.invalid']);
