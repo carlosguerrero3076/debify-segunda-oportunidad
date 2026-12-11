@@ -372,8 +372,10 @@ document.getElementById('abg-ir-redactar').addEventListener('click',()=>cargarVi
 function marcarNavegacion(nombre) {
   document.querySelectorAll('.nav-btn[data-view]').forEach(b => {
     const activo = b.dataset.view === nombre;
+    const tablero = b.dataset.view === 'abogados';
     b.classList.toggle('active', activo || (({abogados:'preparar-demandas',administracion:'impagados',ventas:'propuestas'})[b.dataset.view] === nombre));
-    if (activo) b.setAttribute('aria-current','page'); else b.removeAttribute('aria-current');
+    if (activo && (!tablero || b.hasAttribute('data-tablero-nav'))) b.setAttribute('aria-current','page');
+    else b.removeAttribute('aria-current');
   });
 }
 function cargarVista(nombre) {
@@ -479,21 +481,111 @@ async function cargarExpedientes() {
 // DOCUMENTAL (seguimiento de la recopilación de documentos por expediente)
 // ---------------------------------------------------------------------
 
-async function cargarAbogados() {
-  const campo=document.getElementById('abg-buscar'), cuerpo=document.getElementById('abg-filas'), estado=document.getElementById('abg-estado');
-  cuerpo.replaceChildren(); campo.oninput=null; estado.textContent='Cargando expedientes jurídicos…';
+let cargaAbogados = 0;
+let moviendoAbogados = false;
+async function cargarAbogados({ aviso = '', error = false, enfocar = null } = {}) {
+  const turno = ++cargaAbogados;
+  const $ = id => document.getElementById(`abg-${id}`);
+  const campo = $('buscar'), filtro = $('etapa'), tablero = $('tablero'), estado = $('estado');
+  const alerta = $('aviso'), reintentar = $('reintentar');
+  const dialogo = $('confirmar');
+  const normalizar = v => String(v ?? '').toLocaleLowerCase('es').normalize('NFD').replace(/\p{Diacritic}/gu,'');
+  tablero.replaceChildren();
+  campo.oninput = filtro.onchange = tablero.onchange = tablero.onclick = null;
+  filtro.disabled = true;
+  alerta.textContent = aviso;
+  alerta.hidden = !aviso;
+  alerta.classList.toggle('abg-error', error);
+  reintentar.hidden = true;
+  reintentar.onclick = () => cargarAbogados();
+  estado.textContent = 'Cargando expedientes…';
   try {
-    const [{expedientes},fases]=await Promise.all([api('/abogados'),obtenerFases()]);
-    const normalizar=v=>String(v||'').toLocaleLowerCase('es').normalize('NFD').replace(/\p{Diacritic}/gu,'');
-    const pintar=()=>{
-      const filas=expedientes.filter(f=>[f.nombre,f.codigo,f.abogado].some(v=>normalizar(v).includes(normalizar(campo.value.trim()))));
-      estado.textContent=filas.length ? `${filas.length} de ${expedientes.length} expedientes` : 'No hay expedientes jurídicos con esa búsqueda.';
-      cuerpo.innerHTML=filas.map(f=>`<tr><td data-label="Expediente"><div><strong>${escapeHtml(f.nombre)}</strong>${f.codigo ? `<small>${escapeHtml(f.codigo)}</small>` : ''}</div></td><td data-label="Fase"><span class="exp-fase-chip exp-doc">${escapeHtml(etiquetaFase(f.fase,fases))}</span></td><td data-label="Abogado">${escapeHtml(f.abogado || 'Sin asignar')}</td><td><button type="button" class="btn-secondary" data-abg-id="${Number(f.id)}" aria-label="Abrir ficha jurídica de ${escapeHtml(f.nombre)}">Abrir ficha</button></td></tr>`).join('');
+    const { expedientes, etapas } = await api('/abogados');
+    if (turno !== cargaAbogados) return;
+    const etapaAnterior = filtro.value;
+    filtro.replaceChildren(new Option('Todas las etapas', ''), ...etapas.map(e => new Option(e.label, e.value)));
+    filtro.value = etapas.some(e => e.value === etapaAnterior) ? etapaAnterior : '';
+    filtro.disabled = false;
+    const destinos = etapas.filter(e => e.movible);
+    const pintar = () => {
+      const consulta = normalizar(campo.value.trim());
+      const visibles = new Map(etapas.map(e => [e.value, []]));
+      let cantidad = 0;
+      for (const exp of expedientes) {
+        if (filtro.value && exp.etapa !== filtro.value) continue;
+        if (![exp.nombre, exp.codigo, exp.abogado].some(v => normalizar(v).includes(consulta))) continue;
+        visibles.get(exp.etapa)?.push(exp);
+        cantidad++;
+      }
+      estado.textContent = cantidad ? `${cantidad} de ${expedientes.length} expedientes` : 'No hay expedientes con estos filtros.';
+      tablero.dataset.filtrado = String(Boolean(filtro.value));
+      tablero.innerHTML = etapas.filter(e => (!filtro.value || e.value === filtro.value) && (e.value !== 'sin_confirmar' || visibles.get(e.value).length || filtro.value))
+        .map(etapa => {
+          const casos = visibles.get(etapa.value);
+          return `<section class="abg-columna" aria-labelledby="abg-col-${escapeHtml(etapa.value)}" data-etapa="${escapeHtml(etapa.value)}">
+            <header class="abg-columna-titulo"><span class="abg-punto" aria-hidden="true"></span><h3 id="abg-col-${escapeHtml(etapa.value)}">${escapeHtml(etapa.label)}</h3><span class="abg-contador">${casos.length}</span></header>
+            ${casos.length ? casos.map(exp => `<article class="abg-ficha">
+              ${exp.codigo ? `<span class="abg-codigo">${escapeHtml(exp.codigo)}</span>` : ''}
+              <h4>${escapeHtml(exp.nombre)}</h4>
+              <p>${escapeHtml(exp.abogado || 'Sin abogado asignado')}</p>
+              <div class="abg-acciones"><button type="button" class="btn-secondary" data-abg-id="${Number(exp.id)}" aria-label="Abrir ficha de ${escapeHtml(exp.nombre)}">Abrir ficha</button>
+                <select data-abg-mover="${Number(exp.id)}" aria-label="Mover a otra etapa: ${escapeHtml(exp.nombre)}" ${moviendoAbogados ? 'disabled' : ''}>
+                  <option value="">Mover a…</option>${destinos.filter(d => d.value !== exp.etapa && !(d.value === 'documental' && exp.etapa === 'documentacion_completa')).map(d => `<option value="${escapeHtml(d.value)}">${escapeHtml(d.label)}</option>`).join('')}
+                </select>
+              </div>
+            </article>`).join('') : '<p class="abg-vacio">Sin expedientes</p>'}
+          </section>`;
+        }).join('');
     };
-    campo.oninput=pintar;
-    cuerpo.onclick=e=>{ const id=Number(e.target.closest('[data-abg-id]')?.dataset.abgId); if(id) abrirDetalle(id,'abogados'); };
+    campo.oninput = filtro.onchange = pintar;
+    tablero.onclick = e => {
+      const id = Number(e.target.closest('[data-abg-id]')?.dataset.abgId);
+      if (id) abrirDetalle(id, 'abogados');
+    };
+    tablero.onchange = e => {
+      const selector = e.target.closest('select[data-abg-mover]');
+      if (!selector || moviendoAbogados || dialogo.open) return;
+      const exp = expedientes.find(f => f.id === Number(selector.dataset.abgMover));
+      const destino = destinos.find(f => f.value === selector.value);
+      selector.value = '';
+      if (!exp || !destino) return;
+      const anterior = etapas.find(f => f.value === exp.etapa);
+      // Volver a Documental puede situar la ficha en la columna automática de validación.
+      const avisoDocumental = destino.value === 'documental' ? ' Si el checklist ya está validado, el cliente verá «Documentación completa».' : '';
+      $('confirmar-texto').textContent = `${exp.nombre}: de «${anterior.label}» a «${destino.label}». En el perfil privado se mostrará «${destino.etiquetaCliente}».${avisoDocumental}`;
+      dialogo.returnValue = '';
+      dialogo.addEventListener('close', async () => {
+        if (dialogo.returnValue !== 'mover') return;
+        moviendoAbogados = true;
+        tablero.querySelectorAll('select[data-abg-mover]').forEach(s => { s.disabled = true; });
+        alerta.hidden = false;
+        alerta.classList.remove('abg-error');
+        alerta.textContent = 'Guardando el cambio de etapa…';
+        let resultado;
+        try {
+          await api(`/expedientes/${exp.id}/fase`, { method:'PUT', body:JSON.stringify({ fase:destino.value, esperada:{ etapa: exp.etapa, revision: exp.revision } }) });
+          resultado = { aviso: `Etapa de ${exp.nombre} actualizada.`, enfocar: exp.id };
+          if (filtro.value) filtro.value = '';
+        } catch (err) {
+          const conflicto = err.message.startsWith('La etapa cambió');
+          resultado = { aviso: conflicto ? err.message : 'No se pudo confirmar el cambio. Revisa la etapa actual antes de volver a intentarlo.', error: true, enfocar: exp.id };
+        } finally {
+          moviendoAbogados = false;
+        }
+        if (!document.getElementById('view-abogados').classList.contains('hidden') && !document.getElementById('app').classList.contains('hidden')) cargarAbogados(resultado);
+      }, { once: true });
+      dialogo.showModal();
+    };
     pintar();
-  } catch { estado.textContent='No se pudo abrir Abogados. Vuelve a intentarlo.'; }
+    if (enfocar && !document.getElementById('app').classList.contains('hidden') && !document.getElementById('view-abogados').classList.contains('hidden')) {
+      (tablero.querySelector(`select[data-abg-mover="${Number(enfocar)}"]`) || campo).focus();
+    }
+  } catch {
+    if (turno === cargaAbogados) {
+      estado.textContent = 'No se pudo cargar el tablero.';
+      reintentar.hidden = false;
+    }
+  }
 }
 
 async function cargarPrepararDemandas() {
@@ -766,10 +858,11 @@ async function renderDetalle(id) {
   if (!esDocumental) {
     peticiones.push(api(`/expedientes/${id}/comentarios`), rolOperativo() ? Promise.resolve(null) : api(`/expedientes/${id}/propuestas`), puede('impagos.ver') ? api(`/expedientes/${id}/impagos`) : Promise.resolve({impagos:[]}));
   }
-  const [{ expediente, progreso, link }, fases, comentariosRes, propuestasRes, impagosRes] = await Promise.all(peticiones);
+  const [{ expediente, progreso, link, seguimiento }, fases, comentariosRes, propuestasRes, impagosRes] = await Promise.all(peticiones);
   const cont = document.getElementById('detalle-contenido');
 
-  const faseActual = fases.find(f => f.value === expediente.fase)?.label || 'Sin fase registrada';
+  const faseActual = seguimiento?.etiquetaEquipo || fases.find(f => f.value === expediente.fase)?.label || 'Sin fase registrada';
+  const opcionesFase = fases.map(f => `<option value="${f.value}">${escapeHtml(f.label)}</option>`).join('');
   const enlaceSeccion = (id, texto) => `<button type="button" class="btn-secondary ficha-salto" data-ir="${id}">${texto}</button>`;
   const cabecera = `
     <header class="detalle-header ficha-hero">
@@ -783,7 +876,7 @@ async function renderDetalle(id) {
         <p class="ficha-etiqueta">Fase actual</p><strong id="ficha-fase-actual">${escapeHtml(faseActual)}</strong>
         <details class="ficha-editar-fase" ${puede('expedientes.fase') ? '' : 'hidden'}><summary>Cambiar fase</summary>
           <form id="ficha-form-fase"><p class="ficha-aviso">Al guardar, el cliente verá la nueva etapa en su área privada.</p><label>Nueva fase<select id="select-fase">
-            ${fases.map((f) => `<option value="${f.value}" ${f.value === expediente.fase ? 'selected' : ''}>${escapeHtml(f.label)}</option>`).join('')}
+            <option value="">Selecciona una etapa</option>${opcionesFase}
           </select></label><button class="btn-primary" type="submit" disabled>Guardar fase</button><button id="ficha-cancelar-fase" class="btn-secondary" type="button">Cancelar</button></form>
         </details>
         <p id="ficha-fase-estado" role="status" class="ficha-aviso"></p>
@@ -838,28 +931,30 @@ async function renderDetalle(id) {
   const selectFase = document.getElementById('select-fase');
   const guardarFase = formFase.querySelector('button');
   const avisoFase = document.getElementById('ficha-fase-estado');
-  let faseGuardada = expediente.fase;
-  selectFase.addEventListener('change', () => { guardarFase.disabled = faseGuardada === selectFase.value; avisoFase.textContent = ''; });
+  let etapaGuardada = seguimiento;
+  selectFase.addEventListener('change', () => { guardarFase.disabled = !selectFase.value || selectFase.value === etapaGuardada?.value; avisoFase.textContent = ''; });
   document.getElementById('ficha-cancelar-fase').addEventListener('click', () => {
     if (selectFase.disabled) return;
-    selectFase.value = faseGuardada; guardarFase.disabled = true; avisoFase.textContent = '';
+    selectFase.value = ''; guardarFase.disabled = true; avisoFase.textContent = '';
     formFase.parentElement.open = false;
     formFase.parentElement.querySelector('summary').focus({preventScroll:true});
   });
   formFase.addEventListener('submit', async (e) => {
     e.preventDefault();
     const fase = selectFase.value;
-    if (fase === faseGuardada || guardarFase.disabled) return;
+    if (!fase || fase === etapaGuardada?.value || guardarFase.disabled) return;
     guardarFase.disabled = true; selectFase.disabled = true;
     try {
-      await api(`/expedientes/${id}/fase`, { method:'PUT', body:JSON.stringify({fase}) });
-      faseGuardada = fase;
-      document.getElementById('ficha-fase-actual').textContent = selectFase.selectedOptions[0].textContent;
+      const esperada = etapaGuardada && { etapa: etapaGuardada.value, revision: etapaGuardada.revision };
+      const nueva = await api(`/expedientes/${id}/fase`, { method:'PUT', body:JSON.stringify({fase, esperada}) });
+      etapaGuardada = nueva.seguimiento;
+      document.getElementById('ficha-fase-actual').textContent = etapaGuardada.etiquetaEquipo;
+      selectFase.value = '';
       formFase.parentElement.open = false;
       formFase.parentElement.querySelector('summary').focus({preventScroll:true});
       avisoFase.textContent = 'Fase guardada.';
     } catch (err) { avisoFase.textContent = 'No se ha guardado. ' + err.message; }
-    finally { selectFase.disabled = false; guardarFase.disabled = selectFase.value === faseGuardada; }
+    finally { selectFase.disabled = false; guardarFase.disabled = !selectFase.value || selectFase.value === etapaGuardada?.value; }
   });
 
   if (esDocumental) {
@@ -1300,7 +1395,7 @@ async function cargarHistoricoPropuestas(turno) {
       const q=buscar.value.trim().toLocaleLowerCase('es');
       const lista=registros.filter(p=>(!filtro.value||(['borrador','confirmado','no_confirmado','legado','procesando'].includes(filtro.value)?p.estado_envio===filtro.value:p.estado===filtro.value))&&[p.nombre,p.codigo,String(p.id),'#'+p.id].some(v=>String(v||'').toLocaleLowerCase('es').includes(q)));
       estado.textContent=filtro.value==='firmada'?'Firma no disponible: no hay una fuente de firmas vinculada a Debify.':lista.length?`${lista.length} de ${registros.length} propuestas`:registros.length?'No hay resultados para esos filtros.':'Aún no hay propuestas registradas en Debify.';
-      cuerpo.innerHTML=lista.map(p=>`<tr><td data-label="Cliente"><strong>${escapeHtml(p.nombre||'Sin cliente asignado')}</strong><small>${p.fuente?`${escapeHtml(p.fuente)} · `:'#'}${escapeHtml(p.id)}${p.codigo?' · '+escapeHtml(p.codigo):''}</small></td><td data-label="Registro de envío"><div>${escapeHtml(({borrador:"Borrador · sin enviar",procesando:"Envío pendiente de confirmación",confirmado:"Aceptado por el proveedor",no_confirmado:"Intento sin confirmación",legado:"Registro previo · sin acuse"})[p.estado_envio]||"Registro externo")}<small>${escapeHtml(fecha(p.enviada_at||p.intento_at||p.creada_at))}</small>${p.estado_envio==='borrador'?`<button type="button" data-editar-borrador="${Number(p.id)}" class="btn-secondary">Editar borrador</button>`:''}</div></td><td data-label="Aceptación"><div>${p.estado.startsWith('aceptada')?`<span class="badge badge-completo">${p.estado==='aceptada_manual'?'Aceptación manual al alta':'Aceptada online'}</span><small>${escapeHtml(fecha(p.aceptada_at))}</small>`:'Sin aceptación registrada'}</div></td><td data-label="Firma"><div>Sin fuente vinculada</div></td></tr>`).join('');
+      cuerpo.innerHTML=lista.map(p=>`<tr><td data-label="Cliente"><strong>${escapeHtml(p.nombre||'Sin cliente asignado')}</strong><small>${p.fuente?`${escapeHtml(p.fuente)} · `:'#'}${escapeHtml(p.id)}${p.codigo?' · '+escapeHtml(p.codigo):''}</small></td><td data-label="Registro de envío"><div>${escapeHtml(({borrador:"Borrador · sin enviar",procesando:"Envío pendiente de confirmación",confirmado:"Aceptado por el proveedor",no_confirmado:"Intento sin confirmación",legado:"Registro previo · sin acuse"})[p.estado_envio]||"Registro externo")}<small>${escapeHtml(fecha(p.enviada_at||p.intento_at||p.creada_at))}</small>${p.estado_envio==='borrador'?`<button type="button" data-editar-borrador="${Number(p.id)}" class="btn-secondary">Editar borrador</button>`:''}${p.expediente_id && Number.isSafeInteger(p.id)?` <button type="button" data-ver-propuesta="${Number(p.id)}" aria-expanded="false" class="btn-secondary">Ver propuesta</button>`:''}</div></td><td data-label="Aceptación"><div>${p.estado.startsWith('aceptada')?`<span class="badge badge-completo">${p.estado==='aceptada_manual'?'Aceptación manual al alta':'Aceptada online'}</span><small>${escapeHtml(fecha(p.aceptada_at))}</small>`:'Sin aceptación registrada'}</div></td><td data-label="Firma"><div></div></td></tr>`).join('');
     };
     buscar.oninput=filtro.onchange=pintar; pintar();
   }catch{if(turno===cargaVistaPropuestas) estado.textContent='No se pudo cargar el histórico. Vuelve a abrir Propuestas para reintentar.';}
@@ -1320,6 +1415,25 @@ async function cargarVistaPropuestas() {
     abrirEditor();
   };
   document.getElementById('prop-historico-filas').onclick=async e=>{
+    const botonVer=e.target.closest('[data-ver-propuesta]');
+    if(botonVer){
+      const fila=botonVer.closest('tr'), abierta=fila.nextElementSibling;
+      if(abierta&&abierta.classList.contains('prop-detalle')){abierta.remove();botonVer.setAttribute('aria-expanded','false');botonVer.textContent='Ver propuesta';return;}
+      const idVer=Number(botonVer.dataset.verPropuesta);
+      botonVer.disabled=true; botonVer.textContent='Cargando…';
+      try{
+        const {propuesta}=await api('/propuestas/'+idVer+'/detalle');
+        if(turno!==cargaVistaPropuestas || !fila.isConnected)return;
+        const fmt=v=>{const d=new Date(v);return v&&Number.isFinite(+d)?new Intl.DateTimeFormat('es-ES',{dateStyle:'medium',timeZone:'Europe/Madrid'}).format(d):null;};
+        const aceptada=propuesta.estado==='aceptada'?fmt(propuesta.aceptada_at):null;
+        const detalle=document.createElement('tr');
+        detalle.className='prop-detalle';
+        detalle.innerHTML=`<td colspan="4"><div class="prop-detalle-caja"><p class="muted">Copia de la propuesta registrada en Debify${aceptada?`, aceptada online el ${escapeHtml(aceptada)}`:''}. No es el documento firmado: la firma no está vinculada.</p><div class="prop-detalle-texto">${escapeHtml(propuesta.texto||'Esta propuesta no tiene texto guardado.')}</div></div></td>`;
+        fila.after(detalle); botonVer.setAttribute('aria-expanded','true'); botonVer.textContent='Cerrar propuesta';
+      }catch(err){if(turno===cargaVistaPropuestas && fila.isConnected)document.getElementById('prop-historico-estado').textContent=err.message; botonVer.textContent='Ver propuesta';}
+      finally{botonVer.disabled=false;}
+      return;
+    }
     const id=Number(e.target.closest('[data-editar-borrador]')?.dataset.editarBorrador);
     if(!id)return;
     try{const {propuesta}=await api('/propuestas/'+id);await abrirEditor(propuesta);cont.scrollIntoView({block:'start'});}
@@ -1739,4 +1853,4 @@ if (ES_ENLACE_RESTABLECER) {
   if (valido) document.getElementById('restablecer-nueva').focus();
 } else {
   intentarEntrar();
-    }
+      }
