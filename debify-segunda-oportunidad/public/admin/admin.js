@@ -1853,4 +1853,4 @@ if (ES_ENLACE_RESTABLECER) {
   if (valido) document.getElementById('restablecer-nueva').focus();
 } else {
   intentarEntrar();
-                                      }
+    }
