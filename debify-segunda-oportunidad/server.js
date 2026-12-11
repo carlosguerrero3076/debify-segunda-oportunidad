@@ -343,16 +343,14 @@ async function handleAdminApi(req, res, url) {
     return sendJson(res, 200, { enviados });
   }
 
-  // Cola interna de preparación. Solo lee el estado de Debify.
+  // Cola interna de preparación. Usa la misma etapa efectiva que el tablero.
   if (req.method === 'GET' && sub.length === 1 && sub[0] === 'preparar-demandas') {
     const filas = [];
-    for (const exp of db.listarExpedientes()) {
-      if (!['documental', 'redaccion_demanda'].includes(exp.fase)) continue;
+    for (const exp of db.listarExpedientesAbogados()) {
+      if (!['documentacion_completa', 'redaccion_demanda'].includes(exp.etapa)) continue;
       const p = db.calcularProgreso(exp.id);
-      const listo = p.totalObligatorios > 0 && p.validadosObligatorios === p.totalObligatorios;
-      if (exp.fase === 'documental' && !listo) continue;
       filas.push({ id:exp.id, nombre:exp.nombre, codigo:exp.codigo, abogado:exp.abogado,
-        estado:exp.fase === 'documental' ? 'lista' : 'redaccion',
+        estado:exp.etapa === 'documentacion_completa' ? 'lista' : 'redaccion',
         validado:p.validadosObligatorios, total:p.totalObligatorios });
     }
     return sendJson(res,200,{ filas });
@@ -360,16 +358,15 @@ async function handleAdminApi(req, res, url) {
 
   // Listas específicas por área: sólo devuelven los campos que muestra cada vista.
   if (req.method === 'GET' && sub.length === 1 && ['abogados','documental'].includes(sub[0])) {
-    const esDocumental = sub[0] === 'documental';
+    if (sub[0] === 'abogados') return sendJson(res, 200, { expedientes: db.listarExpedientesAbogados(), etapas: db.FASES_TABLERO });
     // No cuentan texto, accesos, revisiones del equipo ni actividad de otros sistemas.
-    const ultimaSubida = esDocumental ? new Map(db.db.prepare(`
+    const ultimaSubida = new Map(db.db.prepare(`
       SELECT expediente_id, MAX(created_at) AS fecha FROM auditoria
       WHERE actor='cliente' AND accion='documento_subido' GROUP BY expediente_id
-    `).all().map(r => [r.expediente_id, r.fecha])) : null;
+    `).all().map(r => [r.expediente_id, r.fecha]));
     const ahora = Date.now();
 
-    const expedientes = db.listarExpedientes().map(({id,nombre,codigo,email,abogado,fase,estado}) => {
-      if (!esDocumental) return { id,nombre,codigo,abogado,fase };
+    const expedientes = db.listarExpedientes().map(({id,nombre,codigo,email,fase,estado}) => {
       const p=db.calcularProgreso(id);
       const fecha = Date.parse(ultimaSubida.get(id));
       const diasSinSubirDebify = Number.isFinite(fecha) && fecha <= ahora ? Math.floor((ahora - fecha) / 86400000) : null;
@@ -443,7 +440,7 @@ async function handleAdminApi(req, res, url) {
     const expediente = db.getExpedientePorId(id);
     if (!expediente) return sendError(res, 404, 'Expediente no encontrado');
     const progreso = db.calcularProgreso(id);
-    return sendJson(res, 200, { expediente, progreso, link: enlaceCliente(expediente.token) });
+    return sendJson(res, 200, { expediente, progreso, link: enlaceCliente(expediente.token), ...(auth.tienePermiso(empleado.rol, 'expedientes.fase') ? { seguimiento: db.seguimientoExpediente(expediente, progreso) } : {}) });
   }
 
   // POST /api/admin/expedientes/:id/item/:itemId/rechazar
@@ -514,17 +511,20 @@ async function handleAdminApi(req, res, url) {
 
   // PUT /api/admin/expedientes/:id/fase   { fase }
   if (req.method === 'PUT' && sub.length === 3 && sub[0] === 'expedientes' && sub[2] === 'fase') {
+    if (!/^[1-9]\d{0,14}$/.test(sub[1])) return sendError(res, 404, 'Expediente no encontrado');
     const id = Number(sub[1]);
-    const expediente = db.getExpedientePorId(id);
-    if (!expediente) return sendError(res, 404, 'Expediente no encontrado');
-    const body = await readJsonBody(req);
-    try {
-      db.actualizarFase(id, body.fase);
-    } catch (err) {
-      return sendError(res, 400, err.message);
+    let body;
+    try { body = await readJsonBody(req, 2048); }
+    catch (err) { return sendError(res, err.status === 413 ? 413 : 400, 'No se pudo leer el cambio de fase'); }
+    if (!body || !db.FASES.some(f => f.value === body.fase)) return sendError(res, 400, 'Fase desconocida');
+    const espera = body.esperada;
+    if (espera !== undefined && (!espera || !db.FASES_TABLERO.some(f => f.value === espera.etapa) || !Number.isSafeInteger(espera.revision) || espera.revision < 0)) {
+      return sendError(res, 400, 'No se pudo identificar la etapa anterior');
     }
-    db.registrarAuditoria(id, actor, 'fase_cambiada', body.fase);
-    return sendJson(res, 200, { ok: true });
+    const resultado = db.cambiarFaseConAuditoria(id, body.fase, actor, espera);
+    if (resultado === 'no_encontrado') return sendError(res, 404, 'Expediente no encontrado');
+    if (resultado === 'desactualizado') return sendError(res, 409, 'La etapa cambió desde que cargaste la vista. Compruébala antes de mover el expediente.');
+    return sendJson(res, 200, { ok: true, ...resultado });
   }
 
   // PUT /api/admin/expedientes/:id/datos-cliente   { dni, domicilio, deuda_total }
@@ -587,6 +587,14 @@ async function handleAdminApi(req, res, url) {
     if(req.method==='GET' && sub.length===2){
       const p=db.getPropuestaPorId(Number(sub[1]));
       return p && p.estado_envio==='borrador'?sendJson(res,200,{propuesta:publico(p)}):sendError(res,404,'Borrador no disponible');
+    }
+    if(req.method==='GET' && sub.length===3 && sub[2]==='detalle'){
+      // El detalle comercial no abre expedientes inaccesibles desde su historial ni devuelve enlaces privados.
+      const p=db.getPropuestaPorId(Number(sub[1]));
+      if(!p || !p.expediente_id || !db.getExpedientePorId(p.expediente_id))return sendError(res,404,'No hay una propuesta vinculada disponible');
+      const rutaCaso=['expedientes',String(p.expediente_id),'propuestas'];
+      if(!accesoAreaAdmin(empleado.rol,'GET',rutaCaso) || !auth.tienePermiso(empleado.rol,permisoRuta('GET',rutaCaso)))return sendError(res,403,'No tienes acceso al historial de este expediente');
+      return sendJson(res,200,{propuesta:{texto:p.texto,estado:p.estado,aceptada_at:p.aceptada_at}});
     }
     if(req.method==='POST' && sub.length===1){
       const b=await readJsonBody(req), clave=b.clave;
