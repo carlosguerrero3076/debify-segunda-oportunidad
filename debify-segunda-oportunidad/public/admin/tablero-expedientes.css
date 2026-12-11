@@ -1,0 +1,55 @@
+/* Abogados → Expedientes. Scoped to this view; no change to the other case lists. */
+.layout > main:has(#view-abogados:not(.hidden)) { min-width: 0; max-width: 1580px; }
+#view-abogados { min-width: 0; color: #182b48; }
+#view-abogados .exp-hero { background: linear-gradient(115deg,#112b50,#234e83 76%,#41598c); min-height: 133px; }
+#view-abogados .exp-hero button { min-height: 44px; background: #fff; color: #173968; }
+#view-abogados .exp-hero button:hover { background: #e7eef9; }
+.abg-herramientas { margin-top: 1rem; padding: .85rem 1rem; background: #fff; border: 1px solid #dce5f1; border-radius: 13px; }
+.abg-filtros { display: grid; grid-template-columns: minmax(0,2fr) minmax(0,1fr); gap: .7rem; }
+.abg-filtros label { display: grid; align-content: start; gap: .3rem; font-size: .84rem; font-weight: 650; }
+.abg-filtros input, .abg-filtros select, .abg-ficha select { font: inherit; min-height: 44px; width: 100%; border: 1px solid #b8c8dd; border-radius: 8px; padding: .55rem .62rem; background: #fff; color: #17365e; }
+.abg-recuento, .abg-mensaje { font-size: .85rem; margin: .66rem 0 0; color: #385777; }
+.abg-mensaje { color: #154f57; font-weight: 650; }
+.abg-mensaje.abg-error { color: #9b271f; }
+.abg-herramientas button { margin-top: .5rem; }
+.abg-ayuda { font-size: .84rem; color: #415672; margin: .72rem .1rem; }
+.abg-deslizar { display: block; margin-top: .2rem; }
+.abg-tablero { --ancho-col: clamp(204px, 19vw, 258px); display: grid; grid-auto-flow: column; grid-auto-columns: var(--ancho-col); gap: .75rem; align-items: start; overflow-x: auto; padding: .08rem .1rem .9rem; scroll-snap-type: x proximity; }
+.abg-tablero[data-filtrado="true"] { grid-auto-columns: minmax(0,340px); }
+.abg-columna { min-width: 0; min-height: 134px; padding: .58rem; border: 1px solid #d8e2ef; background: #edf2f9; border-radius: 12px; scroll-snap-align: start; }
+.abg-columna-titulo { display: grid; grid-template-columns: 8px minmax(0,1fr) auto; align-items: center; gap: .44rem; min-height: 44px; padding: .25rem .18rem .49rem; }
+.abg-columna h3 { margin: 0; font-size: .92rem; line-height: 1.22; }
+.abg-punto { border-radius: 50%; background: #456e9e; width: 8px; height: 8px; }
+.abg-columna[data-etapa="documentacion_completa"] .abg-punto { background: #236656; }
+.abg-columna[data-etapa="redaccion_demanda"] .abg-punto { background: #744c97; }
+.abg-columna[data-etapa="sin_confirmar"] .abg-punto { background: #85541e; }
+.abg-contador { min-width: 23px; padding: .22rem .35rem; border-radius: 20px; background: #dbe6f5; color: #274768; text-align: center; font-size: .75rem; font-weight: 680; }
+.abg-ficha { display: grid; gap: .32rem; padding: .69rem; background: #fff; border: 1px solid #d6e0ec; border-radius: 9px; box-shadow: 0 1px 3px #29405712; overflow-wrap: anywhere; }
+.abg-ficha + .abg-ficha { margin-top: .5rem; }
+.abg-codigo { color: #385a7c; font-size: .76rem; letter-spacing: .05em; font-weight: 650; }
+.abg-ficha h4 { margin: 0; font-size: .94rem; color: #142d4d; }
+.abg-ficha p, .abg-vacio { font-size: .82rem; margin: 0; color: #435972; }
+.abg-vacio { padding: .6rem .3rem; }
+.abg-acciones { min-width: 0; display: grid; gap: .38rem; margin-top: .34rem; }
+.abg-acciones button, .abg-dialogo button { min-height: 44px; }
+.abg-acciones select { cursor: pointer; font-size: .82rem; }
+.abg-acciones select:disabled { cursor: wait; }
+.abg-dialogo { width: min(460px,calc(100% - 2rem)); border: 1px solid #9db2ce; border-radius: 12px; padding: 1.2rem; color: #182b48; }
+.abg-dialogo::backdrop { background: #101e36a6; }
+.abg-dialogo h3 { margin: 0 0 .52rem; }
+.abg-dialogo p { line-height: 1.5; overflow-wrap: anywhere; }
+.abg-dialogo-botones { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: .5rem; }
+#view-abogados :focus-visible { outline: 3px solid #225ba5; outline-offset: 2px; }
+@media (max-width: 720px) {
+  .layout:has(#view-abogados:not(.hidden)) .sidebar { display: block; padding: .75rem .9rem; }
+  .layout:has(#view-abogados:not(.hidden)) .sidebar-nav { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .3rem; }
+  .layout:has(#view-abogados:not(.hidden)) .sidebar-seccion { flex-wrap: wrap; gap: .22rem; }
+  .layout:has(#view-abogados:not(.hidden)) .sidebar .nav-btn { width: auto; min-height: 44px; padding: .4rem .53rem; }
+  .layout:has(#view-abogados:not(.hidden)) .sidebar .sesion-usuario { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; font-size: .75rem; }
+  .layout:has(#view-abogados:not(.hidden)) .sidebar #sesion-rol { display: none; }
+  .abg-deslizar { display: none; }
+  .abg-filtros { grid-template-columns: minmax(0,1fr); }
+  .abg-tablero, .abg-tablero[data-filtrado="true"] { grid-auto-flow: row; grid-auto-columns: minmax(0,1fr); overflow: visible; }
+  .abg-columna { min-height: 0; }
+  .abg-acciones { grid-template-columns: auto minmax(0,1fr); }
+}
