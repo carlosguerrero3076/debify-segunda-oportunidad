@@ -82,7 +82,7 @@ function verEstado(p) {
   const actualizada = fecha(p.fase.actualizado);
   return `${titulo('Estado del proceso','Consulta en qué etapa está tu expediente y qué significa.')}
     <article class="tarjeta"><h3>Etapa actual</h3><p><span class="fase">${esc(p.fase.label || 'Sin etapa registrada')}</span></p>
-      <p class="muted">${actualizada ? `Etapa actualizada el ${actualizada}.` : 'Fase registrada en tu expediente de Debify.'}</p>
+      <p class="muted">${p.fase.value === 'sin_confirmar' ? 'Tu equipo aún no ha confirmado la etapa actual.' : actualizada ? `Etapa actualizada el ${actualizada}.` : 'Etapa registrada en tu expediente de Debify.'}</p>
       ${p.proximosPasos.length ? `<h3>Próximos pasos</h3><ol class="pasos">${p.proximosPasos.map(x => `<li>${esc(x)}</li>`).join('')}</ol>` : ''}
     </article>`;
 }
