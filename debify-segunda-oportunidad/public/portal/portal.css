@@ -129,3 +129,22 @@ progress.verde::-moz-progress-bar { background:var(--marca-bosque); }
 @media(max-width:600px){.hero.perfil-portada{grid-template-columns:minmax(0,1fr);gap:.6rem;padding:.85rem}.portada-documental{padding:.63rem .7rem}.portada-etapa{padding:.48rem .65rem}.portada-etapa strong{margin-top:.2rem}.portada-metrica strong{font-size:1.86rem}.portada-cifras{gap:.6rem}.portada-documental-titulo{margin-bottom:.45rem}}
 
 @media(max-width:760px){.portal-shell{grid-template-rows:auto 1fr}}
+
+/* Pantallas de acceso con los colores corporativos de debify.es
+   (primario #1A2939, secundario #0D335D, acento #61CE70, apoyo #AEC6E1). */
+#pantalla-acceso, #pantalla-invitacion {
+  background:
+    radial-gradient(ellipse at top left, rgba(97,206,112,.32), transparent 58%),
+    radial-gradient(ellipse at bottom right, rgba(174,198,225,.22), transparent 55%),
+    var(--marca-azul);
+}
+#pantalla-acceso .acceso-card, #pantalla-invitacion .acceso-card {
+  border:0;
+  border-top:6px solid var(--marca-verde);
+  box-shadow:0 24px 60px rgba(4,17,34,.45);
+}
+#pantalla-acceso .logo, #pantalla-invitacion .logo { background:var(--marca-verde); color:var(--marca-azul); }
+#pantalla-acceso .eyebrow { color:var(--marca-bosque); }
+#pantalla-acceso h1, #pantalla-invitacion h1 { color:#1a2939; }
+#pantalla-acceso .btn, #pantalla-invitacion .btn { background:var(--marca-verde); color:var(--marca-tinta); }
+#pantalla-acceso input:focus { border-color:var(--marca-verde); }
