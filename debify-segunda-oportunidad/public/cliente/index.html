@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Debify · Tu expediente</title>
 <link rel="stylesheet" href="/cliente/cliente.css?v=instrucciones-visibles-1" />
-<link rel="stylesheet" href="/cliente/documental.css?v=ayuda-2" />
+<link rel="stylesheet" href="/cliente/documental.css?v=comentarios-1" />
 </head>
 <body>
   <div id="error-token" class="pantalla hidden">
@@ -42,11 +42,23 @@
         <summary>¿Cómo preparo y subo mis documentos?</summary>
         <ol><li>Si no sabes qué poner o subir, abre «Más info» junto al requisito.</li><li>Elige un PDF o una foto legible (JPG o PNG), con todas las páginas que correspondan. Cada archivo admite hasta 20 MB.</li><li>Espera a que aparezca «Subido, pendiente de revisión». Si Debify te pide corregir un documento, verás el motivo en ese apartado.</li></ol>
       </details>
+      <section class="doc-consultas" aria-labelledby="doc-consultas-titulo">
+        <h2 id="doc-consultas-titulo">Comentarios y dudas</h2>
+        <p>Escribe al equipo de Documental de Debify. Tu comentario quedará en este expediente.</p>
+        <form id="doc-consulta-form">
+          <label for="doc-consulta">Tu comentario o duda</label>
+          <textarea id="doc-consulta" name="texto" rows="3" maxlength="2000" required aria-describedby="doc-consulta-ayuda"></textarea>
+          <small id="doc-consulta-ayuda">Hasta 2.000 caracteres. No incluyas contraseñas ni números de tarjeta.</small>
+          <button type="submit" class="doc-guardar">Enviar comentario</button>
+          <p id="doc-consulta-estado" role="status" aria-live="polite"></p>
+        </form>
+        <details id="doc-consulta-historial"><summary>Comentarios enviados</summary><div id="doc-consulta-lista"></div></details>
+      </section>
       <p id="estado-documental" class="doc-anuncio" role="status" aria-live="polite"></p>
       <div id="bloques"></div>
     </main>
   </div>
 
-  <script src="/cliente/cliente.js?v=instrucciones-visibles-1"></script>
+  <script src="/cliente/cliente.js?v=comentarios-1"></script>
 </body>
 </html>
