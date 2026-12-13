@@ -29,7 +29,7 @@ const ROLES = {
     label: 'Documental',
     permisos: [
       'expedientes.ver', 'expedientes.crear',
-      'documentos.ver', 'documentos.revisar', 'recordatorios',
+      'documentos.ver', 'documentos.revisar', 'recordatorios', 'documental.mensajes',
     ],
   },
   abogados: {
