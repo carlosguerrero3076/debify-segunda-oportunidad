@@ -9,6 +9,7 @@ if (!token) {
   mostrarError();
 } else {
   cargar();
+  inicializarConsultas();
 }
 
 function mostrarError() {
@@ -113,6 +114,59 @@ async function cargar() {
   } catch (err) {
     mostrarError();
   }
+}
+
+function inicializarConsultas() {
+  const url = `/api/cliente/${encodeURIComponent(token)}/mensajes-documental`;
+  const form = document.getElementById('doc-consulta-form');
+  const campo = document.getElementById('doc-consulta');
+  const boton = form.querySelector('button');
+  const estado = document.getElementById('doc-consulta-estado');
+  const historial = document.getElementById('doc-consulta-historial');
+  const lista = document.getElementById('doc-consulta-lista');
+  let revision = 0;
+  async function cargarHistorial() {
+    const turno = ++revision;
+    lista.textContent = 'Cargando comentarios…';
+    try {
+      const res = await fetch(url, {cache:'no-store'});
+      if (!res.ok) throw new Error();
+      const { mensajes } = await res.json();
+      if (turno !== revision) return;
+      lista.innerHTML = mensajes.length ? `${mensajes.length === 100 ? '<p>Se muestran los 100 comentarios más recientes.</p>' : ''}<ul>${mensajes.map(m => `<li><time datetime="${escapeHtml(m.created_at)}">${escapeHtml(new Date(m.created_at).toLocaleString('es-ES', {dateStyle:'short', timeStyle:'short'}))}</time><p>${escapeHtml(m.texto)}</p></li>`).join('')}</ul>` : '<p>Todavía no has enviado comentarios.</p>';
+    } catch {
+      if (turno === revision) lista.textContent = 'No se han podido cargar los comentarios. Cierra y vuelve a abrir el historial para reintentar.';
+    }
+  }
+  historial.addEventListener('toggle', () => { if (historial.open) cargarHistorial(); });
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (boton.disabled) return;
+    const texto = campo.value.trim();
+    estado.classList.remove('error');
+    if (!texto) {
+      estado.classList.add('error');
+      estado.textContent = 'Escribe un comentario antes de enviarlo.';
+      campo.focus();
+      return;
+    }
+    boton.disabled = true;
+    estado.textContent = 'Enviando…';
+    try {
+      const res = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json','X-Requested-With':'debify'},body:JSON.stringify({texto})});
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'No se ha podido enviar.');
+      if (campo.value.trim() === texto) campo.value = '';
+      estado.textContent = 'Comentario enviado al equipo de Documental.';
+      if (historial.open) cargarHistorial();
+      else historial.open = true;
+    } catch (err) {
+      estado.classList.add('error');
+      estado.textContent = err instanceof TypeError ? 'No hemos podido confirmar el envío. Comprueba el historial antes de volver a enviarlo.' : err.message;
+    } finally {
+      boton.disabled = false;
+    }
+  });
 }
 
 function anunciar(texto, error = false) {
