@@ -657,7 +657,7 @@ async function cargarDocumental() {
       tbody.innerHTML = visibles.map(({exp,total,aportados,validados,espera,estado}) => `<tr>
         <td data-label="Expediente"><div><strong>${escapeHtml(exp.nombre)}</strong>${exp.codigo ? `<small>${escapeHtml(exp.codigo)}</small>` : ''}</div></td>
         <td data-label="Checklist"><div>${total ? metrica(aportados,total,'aportado','doc-subido')+metrica(validados,total,'validado','doc-validado') : '<span>Sin requisitos obligatorios</span>'}</div></td>
-        <td data-label="Seguimiento"><div>${espera>0 ? `<span class="doc-senal exp-amber">${espera} ${espera===1?'requisito':'requisitos'} por revisar por Debify</span>` : `<span class="doc-senal ${estado==='completos'?'exp-green':'exp-doc'}">${estados[estado][0]}</span>`}</div></td>
+        <td data-label="Seguimiento"><div>${espera>0 ? `<span class="doc-senal exp-amber">${espera} ${espera===1?'requisito':'requisitos'} por revisar por Debify</span>` : `<span class="doc-senal ${estado==='completos'?'exp-green':'exp-doc'}">${estados[estado][0]}</span>`}${Number.isSafeInteger(exp.consultasCliente) && exp.consultasCliente > 0 ? `<small>${exp.consultasCliente} ${exp.consultasCliente === 1 ? 'comentario del cliente' : 'comentarios del cliente'}</small>` : ''}</div></td>
         <td data-label="Subidas a Debify"><span class="doc-ultima-subida">${Number.isInteger(exp.diasSinSubirDebify) && exp.diasSinSubirDebify >= 0 ? `${exp.diasSinSubirDebify} ${exp.diasSinSubirDebify === 1 ? 'día' : 'días'} sin subir` : 'Sin subida registrada'}</span></td>
         <td data-label="Fase"><div><span class="badge badge-fase">${escapeHtml(etiquetaFase(exp.fase,fases))}</span><small>${badgeEstado(exp.estado)}</small></div></td>
         <td><button type="button" class="btn-secondary" data-id="${Number(exp.id)}" aria-label="Abrir checklist de ${escapeHtml(exp.nombre)}">Abrir checklist</button></td></tr>`).join('');
@@ -814,6 +814,7 @@ async function cargarImpagados() {
 // ---------------------------------------------------------------------
 
 let vistaOrigenDetalle = 'expedientes';
+let turnoDetalle = 0;
 let pestanaFicha = 'datos';
 
 document.getElementById('btn-volver').addEventListener('click', () => cargarVista(vistaOrigenDetalle === 'preparar-demandas-documental' ? 'preparar-demandas' : vistaOrigenDetalle));
@@ -823,6 +824,7 @@ async function abrirDetalle(id, origen) {
   pestanaFicha = origen === 'impagados' ? 'impagos' : 'datos';
   document.querySelectorAll('.view').forEach((v) => v.classList.add('hidden'));
   document.getElementById('view-detalle').classList.remove('hidden');
+  document.getElementById('detalle-contenido').textContent = 'Cargando expediente…';
   marcarNavegacion(vistaOrigenDetalle === 'preparar-demandas-documental' ? 'preparar-demandas' : vistaOrigenDetalle);
 
   document.getElementById('btn-volver').textContent = origen?.startsWith('preparar-demandas') ? '← Volver a Redactar demandas' : origen === 'abogados' ? '← Volver a Abogados' : origen === 'documental' ? '← Volver a Documental' : '← Volver a Expedientes';
@@ -853,12 +855,14 @@ function renderFichaCliente(expediente) {
 }
 
 async function renderDetalle(id) {
+  const turno = ++turnoDetalle;
   const esDocumental = ['documental','preparar-demandas-documental'].includes(vistaOrigenDetalle);
   const peticiones = [api(`/expedientes/${id}`), obtenerFases()];
   if (!esDocumental) {
     peticiones.push(api(`/expedientes/${id}/comentarios`), rolOperativo() ? Promise.resolve(null) : api(`/expedientes/${id}/propuestas`), puede('impagos.ver') ? api(`/expedientes/${id}/impagos`) : Promise.resolve({impagos:[]}));
   }
   const [{ expediente, progreso, link, seguimiento }, fases, comentariosRes, propuestasRes, impagosRes] = await Promise.all(peticiones);
+  if (turno !== turnoDetalle) return;
   const cont = document.getElementById('detalle-contenido');
 
   const faseActual = seguimiento?.etiquetaEquipo || fases.find(f => f.value === expediente.fase)?.label || 'Sin fase registrada';
@@ -888,8 +892,14 @@ async function renderDetalle(id) {
       </nav>` : ''}
     </header>`;
   if (esDocumental) {
-    cont.innerHTML = `${cabecera}<section id="ficha-checklist" tabindex="-1" aria-label="Checklist documental"><div class="ficha-progreso"><div><b>${progreso.porcentajeTotal}%</b> aportado</div><div><b>${progreso.porcentajeValidado}%</b> validado</div><div>${badgeEstado(expediente.estado)}</div></div>${progreso.bloques.map((b) => renderBloqueDetalle(id, b)).join('')}</section>
+    const consultas = puede('documental.mensajes') ? '<section class="bloque-card" aria-labelledby="ficha-consultas-titulo"><h3 id="ficha-consultas-titulo">Comentarios y dudas del cliente</h3><p class="muted">Mensajes enviados desde Documental para este expediente. No son notas internas.</p><div id="ficha-consultas-contenido" aria-live="polite">Cargando comentarios…</div></section>' : '';
+    cont.innerHTML = `${cabecera}${consultas}<section id="ficha-checklist" tabindex="-1" aria-label="Checklist documental"><div class="ficha-progreso"><div><b>${progreso.porcentajeTotal}%</b> aportado</div><div><b>${progreso.porcentajeValidado}%</b> validado</div><div>${badgeEstado(expediente.estado)}</div></div>${progreso.bloques.map((b) => renderBloqueDetalle(id, b)).join('')}</section>
        <div class="detalle-acciones"><button type="button" class="btn-secondary" id="btn-descargar-zip-final">Descargar todos los documentos (.zip)</button></div>`;
+    const consultasCont = cont.querySelector('#ficha-consultas-contenido');
+    if (consultasCont) api(`/expedientes/${id}/mensajes-documental`).then(({ mensajes }) => {
+      if (!consultasCont.isConnected) return;
+      consultasCont.innerHTML = mensajes.length ? `${mensajes.length === 100 ? '<p class="muted">Se muestran los 100 comentarios más recientes.</p>' : ''}<ol class="lista-comentarios" style="list-style:none;padding:0">${mensajes.map(m => `<li class="comentario"><div class="comentario-cabecera"><b>Cliente</b> <time datetime="${escapeHtml(m.created_at)}">${fmtFechaHora(m.created_at)}</time></div><p class="comentario-texto" style="white-space:pre-wrap;overflow-wrap:anywhere">${escapeHtml(m.texto)}</p></li>`).join('')}</ol>` : '<p class="muted">El cliente aún no ha enviado comentarios.</p>';
+    }).catch(() => { consultasCont.textContent = 'No se han podido cargar los comentarios. Vuelve a abrir el expediente para reintentar.'; });
   } else {
     const vistas = [
       ['datos', 'Datos del cliente', renderFichaCliente(expediente)],
@@ -1853,4 +1863,4 @@ if (ES_ENLACE_RESTABLECER) {
   if (valido) document.getElementById('restablecer-nueva').focus();
 } else {
   intentarEntrar();
-    }
+          }
