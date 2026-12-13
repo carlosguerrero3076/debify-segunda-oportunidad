@@ -91,6 +91,15 @@ CREATE TABLE IF NOT EXISTS comentarios (
   created_at TEXT NOT NULL
 );
 
+-- Las dudas de clientes nunca comparten tabla con las notas internas.
+CREATE TABLE IF NOT EXISTS documental_mensajes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  expediente_id INTEGER NOT NULL REFERENCES expedientes(id) ON DELETE CASCADE,
+  texto TEXT NOT NULL CHECK(length(texto) BETWEEN 1 AND 2000),
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_documental_mensajes_expediente ON documental_mensajes(expediente_id, id DESC);
+
 CREATE TABLE IF NOT EXISTS propuestas (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   expediente_id INTEGER NOT NULL REFERENCES expedientes(id) ON DELETE CASCADE,
@@ -670,6 +679,21 @@ function crearComentario(expedienteId, autor, texto) {
   registrarAuditoria(expedienteId, autor || 'abogado', 'comentario_anadido', texto.slice(0, 200));
 }
 
+function crearMensajeDocumental(expedienteId, texto) {
+  const created_at = new Date().toISOString();
+  const { lastInsertRowid } = db.prepare('INSERT INTO documental_mensajes (expediente_id, texto, created_at) VALUES (?, ?, ?)').run(expedienteId, texto, created_at);
+  return { id: Number(lastInsertRowid), texto, created_at };
+}
+
+function listarMensajesDocumental(expedienteId) {
+  return db.prepare(`SELECT id, texto, created_at FROM documental_mensajes
+    WHERE expediente_id = ? ORDER BY id DESC LIMIT 100`).all(expedienteId);
+}
+
+function contarMensajesDocumental() {
+  return new Map(db.prepare('SELECT expediente_id, count(*) AS total FROM documental_mensajes GROUP BY expediente_id').all().map(r => [r.expediente_id, r.total]));
+}
+
 function listarComentarios(expedienteId) {
   return db
     .prepare('SELECT * FROM comentarios WHERE expediente_id = ? ORDER BY created_at DESC')
@@ -1243,6 +1267,9 @@ module.exports = {
   cambiarFaseConAuditoria,
   crearComentario,
   listarComentarios,
+  crearMensajeDocumental,
+  listarMensajesDocumental,
+  contarMensajesDocumental,
   crearPropuesta,
   getPropuestaPorId,
   getPropuestaPorToken,
