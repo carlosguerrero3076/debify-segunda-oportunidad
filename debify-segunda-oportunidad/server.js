@@ -201,6 +201,7 @@ function permisoRuta(method, sub) {
     if (c === 'marcar-redaccion' || c === 'fase') return 'expedientes.fase';
     if (c === 'datos-cliente' || c === 'codigo') return 'expedientes.editar';
     if (c === 'comentarios') return 'comentarios';
+    if (c === 'mensajes-documental') return 'documental.mensajes';
     if (c === 'propuestas') return method === 'GET' ? 'expedientes.ver' : 'propuestas';
     if (c === 'impagos') return method === 'GET' ? 'impagos.ver' : 'impagos.gestionar';
     if (c === 'perfil-cliente') return 'expedientes.ver';
@@ -219,6 +220,7 @@ function accesoAreaAdmin(rol, metodo, sub) {
   if (a !== 'expedientes' || !/^\d+$/.test(id || '')) return false;
   if (sub.length === 2) return metodo === 'GET';
   if (['item','descargar'].includes(c)) return true;
+  if (c === 'mensajes-documental') return rol === 'documental' && metodo === 'GET' && sub.length === 3;
   return rol === 'abogados' && ['fase','marcar-redaccion','datos-cliente','codigo','comentarios'].includes(c);
 }
 
@@ -365,12 +367,13 @@ async function handleAdminApi(req, res, url) {
       WHERE actor='cliente' AND accion='documento_subido' GROUP BY expediente_id
     `).all().map(r => [r.expediente_id, r.fecha]));
     const ahora = Date.now();
+    const mensajes = auth.tienePermiso(empleado.rol, 'documental.mensajes') && empleado.via === 'sesion' ? db.contarMensajesDocumental() : null;
 
     const expedientes = db.listarExpedientes().map(({id,nombre,codigo,email,fase,estado}) => {
       const p=db.calcularProgreso(id);
       const fecha = Date.parse(ultimaSubida.get(id));
       const diasSinSubirDebify = Number.isFinite(fecha) && fecha <= ahora ? Math.floor((ahora - fecha) / 86400000) : null;
-      return { id,nombre,codigo,email,fase,estado,diasSinSubirDebify,avanceDocumental:{ total:p.totalObligatorios, aportados:p.completadosObligatorios, validados:p.validadosObligatorios } };
+      return { id,nombre,codigo,email,fase,estado,diasSinSubirDebify,...(mensajes ? { consultasCliente: mensajes.get(id) || 0 } : {}),avanceDocumental:{ total:p.totalObligatorios, aportados:p.completadosObligatorios, validados:p.validadosObligatorios } };
     });
     return sendJson(res, 200, { expedientes });
   }
@@ -539,6 +542,15 @@ async function handleAdminApi(req, res, url) {
       deuda_total: body.deuda_total !== '' && body.deuda_total != null ? Number(body.deuda_total) : null,
     }, actor);
     return sendJson(res, 200, { expediente: actualizado });
+  }
+
+  // Las consultas de clientes solo se leen con sesión individual en Documental o Administración.
+  if (req.method === 'GET' && sub.length === 3 && sub[0] === 'expedientes' && sub[2] === 'mensajes-documental') {
+    if (empleado.via !== 'sesion') return sendError(res, 403, 'Entra con tu cuenta individual');
+    if (!/^[1-9]\d{0,14}$/.test(sub[1])) return sendError(res, 404, 'Expediente no encontrado');
+    const id = Number(sub[1]);
+    if (!db.getExpedientePorId(id)) return sendError(res, 404, 'Expediente no encontrado');
+    return sendJson(res, 200, { mensajes: db.listarMensajesDocumental(id) });
   }
 
   // GET /api/admin/expedientes/:id/comentarios
@@ -906,6 +918,27 @@ async function handleClienteApi(req, res, url) {
   if (req.method === 'GET' && sub.length === 0) {
     const progreso = db.calcularProgreso(expediente.id);
     return sendJson(res, 200, { expediente: expedienteParaCliente(expediente), progreso });
+  }
+
+  // El enlace personal del checklist identifica el expediente. No se toma ningún ID del cuerpo.
+  if (sub.length === 1 && sub[0] === 'mensajes-documental') {
+    if (req.method === 'GET') return sendJson(res, 200, { mensajes: db.listarMensajesDocumental(expediente.id) });
+    if (req.method === 'POST') {
+      if (!cabeceraAntiCsrf(req)) return sendError(res, 403, 'Petición rechazada');
+      let body;
+      try { body = await readJsonBody(req, 24 * 1024); }
+      catch (err) {
+        if (err.status === 413) return sendError(res, 413, 'El comentario es demasiado largo');
+        if (err.status === 400) return sendError(res, 400, 'No hemos podido leer el comentario');
+        throw err;
+      }
+      const texto = typeof body?.texto === 'string' ? body.texto.replace(/\r\n?/g, '\n').trim() : '';
+      if (!texto || texto.length > 2000 || texto.includes('\0')) return sendError(res, 400, 'Escribe entre 1 y 2.000 caracteres');
+      if (!auth.limitar(`mensaje-documental:${expediente.id}`, 12, 10 * 60000)) {
+        return sendError(res, 429, 'Has enviado varios comentarios en poco tiempo. Vuelve a intentarlo en unos minutos.');
+      }
+      return sendJson(res, 201, { mensaje: db.crearMensajeDocumental(expediente.id, texto) });
+    }
   }
 
   // GET /api/cliente/:token/perfil -> perfil privado (fase, documentos, pagos, próximos pasos)
