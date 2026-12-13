@@ -25,7 +25,7 @@ test('cola de demandas usa validación exacta, respeta roles y refleja cambios d
    const ck=await cookie(rol);
    const lista=await req('/documental',ck); a.equal(lista.status,200);
    const lectura=await lista.clone().json();const dia=id=>lectura.expedientes.find(x=>x.id===id).diasSinSubirDebify;a.equal(dia(ids.listo),3);a.equal(dia(ids.aportado),null);a.equal(dia(ids.redaccion),null);
-   a.deepEqual(Object.keys((await lista.json()).expedientes[0]).sort(),['avanceDocumental','codigo','diasSinSubirDebify','email','estado','fase','id','nombre']);
+   a.deepEqual(Object.keys((await lista.json()).expedientes[0]).sort(),['avanceDocumental','codigo',...(rol==='documental'?['consultasCliente']:[]),'diasSinSubirDebify','email','estado','fase','id','nombre']);
    for(const ruta of ['/expedientes','/config','/impagos','/sync','/empleados',`/expedientes/${ids.listo}/propuestas`,`/expedientes/${ids.listo}/impagos`,`/expedientes/${ids.listo}/perfil-cliente`]) a.equal((await req(ruta,ck)).status,403,`${rol} ${ruta}`);
    a.equal((await req('/expedientes',ck,'POST',{nombre:'Alta ficticia',email:'alta@example.invalid'})).status,rol==='documental'?201:403);
    a.equal((await req(`/expedientes/${ids.listo}`,ck)).status,200);
