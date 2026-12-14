@@ -21,6 +21,7 @@ const crypto = require('node:crypto');
 // basta con tocar esta tabla.
 const ROLES = {
   admin: { label: 'Administración', permisos: ['*'] },
+  superadmin: { label: 'Súper administrador', permisos: ['*'] },
   ventas: {
     label: 'Ventas',
     permisos: ['expedientes.ver', 'expedientes.crear', 'expedientes.editar', 'comentarios', 'propuestas', 'impagos.ver'],
@@ -45,6 +46,65 @@ function tienePermiso(rol, permiso) {
   const r = ROLES[rol];
   if (!r) return false;
   return r.permisos.includes('*') || r.permisos.includes(permiso);
+}
+
+// ---------------------------------------------------------------------
+// Varios roles por empleado
+// ---------------------------------------------------------------------
+// El rol principal sigue en la columna "rol" (uno de los cuatro de siempre,
+// para que una versión anterior siga funcionando). Los demás roles van en
+// "roles_extra" separados por comas. Los permisos efectivos son la UNIÓN de
+// los de cada rol: combinar roles nunca da más que la suma de sus partes.
+// "superadmin" es un rol explícito que siempre va con "admin" como principal:
+// tiene los mismos permisos que Administración, pero solo él puede asignarlo,
+// quitarlo o tocar una cuenta que lo tenga.
+const ROL_SUPERADMIN = 'superadmin';
+
+function rolesDe(e) {
+  if (!e) return [];
+  const out = [];
+  const anadir = (r) => { if (r && ROLES[r] && !out.includes(r)) out.push(r); };
+  anadir(e.rol);
+  String(e.roles_extra || '').split(',').map((x) => x.trim()).forEach(anadir);
+  return out;
+}
+
+// Normaliza una selección de roles. Devuelve { rol, roles_extra, roles } o
+// { error }. superadmin implica admin; el principal nunca es superadmin.
+function normalizarRoles(lista) {
+  const vistos = [];
+  for (const r of Array.isArray(lista) ? lista : []) {
+    const k = String(r || '').trim();
+    if (!ROLES[k]) return { error: 'Rol no válido' };
+    if (!vistos.includes(k)) vistos.push(k);
+  }
+  if (!vistos.length) return { error: 'Elige al menos un rol' };
+  if (vistos.includes(ROL_SUPERADMIN) && !vistos.includes('admin')) vistos.push('admin');
+  const principal = vistos.find((r) => r !== ROL_SUPERADMIN);
+  const extra = vistos.filter((r) => r !== principal);
+  return { rol: principal, roles_extra: extra.join(','), roles: [principal, ...extra] };
+}
+
+function tienePermisoRoles(roles, permiso) {
+  return (roles || []).some((r) => tienePermiso(r, permiso));
+}
+
+function permisosDe(roles) {
+  const set = new Set();
+  for (const r of roles || []) for (const p of ROLES[r]?.permisos || []) set.add(p);
+  return set.has('*') ? ['*'] : [...set];
+}
+
+function etiquetaRoles(roles) {
+  return (roles || []).map((r) => ROLES[r]?.label || r).join(' + ');
+}
+
+function esSuperadmin(roles) {
+  return (roles || []).includes(ROL_SUPERADMIN);
+}
+
+function esAdmin(roles) {
+  return (roles || []).includes('admin');
 }
 
 // ---------------------------------------------------------------------
@@ -159,6 +219,14 @@ setInterval(() => {
 module.exports = {
   ROLES,
   tienePermiso,
+  ROL_SUPERADMIN,
+  rolesDe,
+  normalizarRoles,
+  tienePermisoRoles,
+  permisosDe,
+  etiquetaRoles,
+  esSuperadmin,
+  esAdmin,
   hashPassword,
   verificarPassword,
   validarPassword,
