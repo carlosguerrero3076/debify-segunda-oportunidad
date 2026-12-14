@@ -80,7 +80,7 @@ function mostrarApp() {
   document.querySelectorAll('.sidebar-seccion').forEach(g => {
     if (g.classList.contains('sidebar-seccion-final')) return;
     const paginas = [...g.querySelectorAll('.nav-btn[data-view]')];
-    g.classList.toggle('hidden', paginas.length ? paginas.every(b => b.classList.contains('hidden')) : ['abogados','documental'].includes(YO.rol));
+    g.classList.toggle('hidden', paginas.length ? paginas.every(b => b.classList.contains('hidden')) : rolOperativo());
   });
   document.getElementById('btn-nuevo-documental').classList.toggle('hidden', !puede('expedientes.crear'));
   cargarVista(new URLSearchParams(location.search).get('vista') || vistaInicial());
@@ -225,16 +225,17 @@ document.getElementById('btn-logout').addEventListener('click', async () => {
 // EMPLEADOS Y ACCESOS (solo admin)
 // ---------------------------------------------------------------------
 async function cargarEmpleados() {
-  const { empleados, roles } = await api('/empleados');
+  const { empleados, roles, esSuperadmin } = await api('/empleados');
   const tbody = document.getElementById('tabla-empleados');
   tbody.innerHTML = empleados
     .map(
       (e) => `<tr>
         <td data-columna="Nombre">${escapeHtml(e.nombre)}</td>
         <td data-columna="Email">${escapeHtml(e.email)}</td>
-        <td data-columna="Rol"><select class="emp-rol" data-id="${e.id}">${Object.entries(roles)
-          .map(([k, v]) => `<option value="${k}" ${k === e.rol ? 'selected' : ''}>${escapeHtml(v)}</option>`)
-          .join('')}</select></td>
+        <td data-columna="Rol"><div class="emp-roles" data-id="${e.id}" role="group" aria-label="Roles de ${escapeHtml(e.nombre)}" style="display:flex;flex-wrap:wrap;gap:.2rem .8rem">${Object.entries(roles)
+          .filter(([k]) => k !== 'superadmin' || esSuperadmin || (e.roles || [e.rol]).includes('superadmin'))
+          .map(([k, v]) => `<label style="display:flex;gap:.3rem;align-items:center"><input type="checkbox" value="${k}" ${(e.roles || [e.rol]).includes(k) ? 'checked' : ''} ${!esSuperadmin && (k === 'superadmin' || (e.roles || [e.rol]).includes('superadmin')) ? 'disabled' : ''}>${escapeHtml(v)}</label>`)
+          .join('')}</div></td>
         <td data-columna="Estado">${e.activo ? (e.debe_cambiar ? 'Activa · pendiente de cambiar contraseña' : 'Activa') : '<span style="color:#b3261e">Desactivada</span>'}</td>
         <td data-columna="Último acceso">${e.last_login_at ? fmtFechaHora(e.last_login_at) : '—'}</td>
         <td data-columna="Acciones"><div style="display:flex; flex-wrap:wrap; gap:.3rem">
@@ -245,10 +246,12 @@ async function cargarEmpleados() {
       </tr>`
     )
     .join('');
-  tbody.querySelectorAll('.emp-rol').forEach((sel) =>
-    sel.addEventListener('change', async () => {
+  tbody.querySelectorAll('.emp-roles').forEach((grupo) =>
+    grupo.addEventListener('change', async () => {
+      const elegidos = [...grupo.querySelectorAll('input:checked')].map((i) => i.value);
       try {
-        await api(`/empleados/${sel.dataset.id}`, { method: 'PUT', body: JSON.stringify({ rol: sel.value }) });
+        if (!elegidos.length) throw new Error('Elige al menos un rol');
+        await api(`/empleados/${grupo.dataset.id}`, { method: 'PUT', body: JSON.stringify({ roles: elegidos }) });
       } catch (err) {
         alert(err.message);
       }
@@ -319,14 +322,14 @@ function mostrarEstadoInvitacion(destino, invitacion, creada) {
 }
 
 document.getElementById('btn-nuevo-empleado').addEventListener('click', async () => {
-  const { roles } = await api('/empleados');
+  const { roles, esSuperadmin } = await api('/empleados');
   abrirModal(`
     <h3>Invitar al panel de equipo</h3>
-    <p>Comprueba el email y el rol. Se enviará un enlace para que la persona elija su contraseña.</p>
+    <p>Comprueba el email y los roles (puedes marcar más de uno). Se enviará un enlace para que la persona elija su contraseña.</p>
     <form id="form-nuevo-empleado">
       <label>Nombre<input name="nombre" required /></label>
       <label>Email<input name="email" type="email" required /></label>
-      <label>Rol<select name="rol">${Object.entries(roles).map(([k, v]) => `<option value="${k}">${escapeHtml(v)}</option>`).join('')}</select></label>
+      <fieldset style="border:0;padding:0;margin:.6rem 0"><legend>Roles</legend>${Object.entries(roles).filter(([k]) => k !== 'superadmin' || esSuperadmin).map(([k, v]) => `<label style="display:flex;flex-direction:row;justify-content:flex-start;align-items:center;gap:.5rem;text-align:left;margin:.2rem 0"><input type="checkbox" name="roles" value="${k}" style="width:auto;margin:0"><span>${escapeHtml(v)}</span></label>`).join('')}</fieldset>
       <div class="modal-acciones">
         <button type="button" class="btn-secondary" id="modal-cancelar">Cancelar</button>
         <button type="submit" class="btn-primary">Crear cuenta y enviar invitación</button>
@@ -337,12 +340,13 @@ document.getElementById('btn-nuevo-empleado').addEventListener('click', async ()
   document.getElementById('form-nuevo-empleado').addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
+    if (!fd.getAll('roles').length) { alert('Elige al menos un rol'); return; }
     const boton=e.target.querySelector('[type=submit]');
     boton.disabled=true;
     try {
       const { empleado, invitacion } = await api('/empleados', {
         method: 'POST',
-        body: JSON.stringify({ nombre: fd.get('nombre'), email: fd.get('email'), rol: fd.get('rol') }),
+        body: JSON.stringify({ nombre: fd.get('nombre'), email: fd.get('email'), roles: fd.getAll('roles') }),
       });
       mostrarEstadoInvitacion(empleado.email, invitacion, true);
       cargarEmpleados();
@@ -358,12 +362,17 @@ document.querySelectorAll('.nav-btn').forEach((btn) => {
   btn.addEventListener('click', () => cargarVista(btn.dataset.view));
 });
 
-const rolOperativo = () => ['abogados','documental'].includes(YO?.rol);
-function vistaInicial() { return YO?.rol === 'abogados' ? 'abogados' : YO?.rol === 'documental' ? 'documental' : 'expedientes'; }
+const rolesYO = () => (YO?.roles && YO.roles.length ? YO.roles : [YO?.rol]);
+const rolOperativo = () => rolesYO().every((r) => ['abogados','documental'].includes(r));
+function vistaInicial() { const r=rolesYO(); return r.every((x)=>x==='abogados'||x==='documental') ? (r.includes('abogados') ? 'abogados' : 'documental') : 'expedientes'; }
+function vistaPermitidaPorRol(r, v) {
+  if (r==='abogados') return ['abogados','preparar-demandas','documental'].includes(v);
+  if (r==='documental') return v==='documental';
+  return true;
+}
 function puedeVista(v) {
   if (v==='chat') return YO?.via==='sesion';
-  if (YO?.rol==='abogados' && !['abogados','preparar-demandas','documental'].includes(v)) return false;
-  if (YO?.rol==='documental' && v!=='documental') return false;
+  if (!rolesYO().some((r) => vistaPermitidaPorRol(r, v))) return false;
   const permisos={ administracion:'empleados', ventas:'propuestas', expedientes:'expedientes.ver', documental:'expedientes.ver', abogados:'expedientes.fase', 'preparar-demandas':'expedientes.fase', propuestas:'propuestas', impagados:'impagos.ver', config:'config', empleados:'empleados' };
   return Object.hasOwn(permisos,v) && puede(permisos[v]);
 }
