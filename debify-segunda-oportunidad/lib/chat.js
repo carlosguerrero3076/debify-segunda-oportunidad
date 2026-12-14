@@ -46,7 +46,7 @@ function acceso(tipo,id,yo){
 const sinLeer=(conv,desde,yo)=>db.prepare(`SELECT COUNT(*) AS n FROM chat_mensajes WHERE conversacion=? AND autor_id<>? AND id>max(?,coalesce((SELECT leido_id FROM chat_lecturas WHERE empleado_id=? AND conversacion=?),0))`).get(conv,yo.id,desde,yo.id,conv).n;
 function indice(yo){
   const directos=db.prepare('SELECT id,nombre FROM empleados WHERE activo=1 AND id<>? ORDER BY nombre COLLATE NOCASE,id').all(yo.id).map(p=>({...p,sinLeer:sinLeer(dmClave(yo.id,p.id),0,yo)}));
-  return {yo:yo.id,gestiona:yo.rol==='admin',canales:canales.flatMap(([id])=>{
+  return {yo:yo.id,gestiona:(yo.roles||[yo.rol]).includes('admin'),canales:canales.flatMap(([id])=>{
     const c=acceso('canales',id,yo);
     return c ? [{...canalPorId.get(id),sinLeer:sinLeer(c.conv,c.desde,yo)}] : [];
   }),directos};
@@ -58,7 +58,7 @@ async function ruta(req,url,sub,yo,leer){
   if(raiz!=='chat' || yo.via!=='sesion' || !yo.id) return error(403,'Usa tu cuenta individual de Debify.');
   if(sub.length===1 && method==='GET') return ok(indice(yo));
   if(tipo==='miembros'){
-    if(yo.rol!=='admin') return error(403,'Solo Administración gestiona miembros.');
+    if(!(yo.roles||[yo.rol]).includes('admin')) return error(403,'Solo Administración gestiona miembros.');
     if(sub.length===2 && method==='GET') return ok({canales:canales.filter(([k])=>k!=='general').map(([k])=>({...canalPorId.get(k),miembros:db.prepare('SELECT m.empleado_id AS id FROM chat_miembros m JOIN empleados e ON e.id=m.empleado_id AND e.activo=1 WHERE m.canal=? ORDER BY m.empleado_id').all(k).map(x=>x.id)})),personas:db.prepare('SELECT id,nombre,rol FROM empleados WHERE activo=1 ORDER BY nombre COLLATE NOCASE,id').all()});
     if(sub.length!==4 || id==='general' || !canalPorId.has(id) || !['PUT','DELETE'].includes(method)) return error(404,'Esta opción no existe.');
     const p=safeId(accion);
