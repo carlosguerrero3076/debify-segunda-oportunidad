@@ -918,7 +918,13 @@ function actualizarCodigoExpediente(id, codigo, actor) {
 }
 
 // ---------- Empleados (cuentas individuales con rol) ----------
-const CAMPOS_EMPLEADO = 'id, email, nombre, rol, activo, debe_cambiar, created_at, created_by, last_login_at';
+// Varios roles: el principal sigue en "rol" (CHECK original, compatible con
+// versiones anteriores); el resto va en roles_extra, separado por comas.
+// Las cuentas existentes quedan con roles_extra = '' (mismo rol y permisos).
+try {
+  db.exec("ALTER TABLE empleados ADD COLUMN roles_extra TEXT NOT NULL DEFAULT ''");
+} catch (err) {}
+const CAMPOS_EMPLEADO = 'id, email, nombre, rol, roles_extra, activo, debe_cambiar, created_at, created_by, last_login_at';
 
 function contarEmpleados() {
   return Number(db.prepare('SELECT COUNT(*) AS n FROM empleados').get().n);
@@ -936,20 +942,21 @@ function getHashEmpleado(id) {
   const r = db.prepare('SELECT pass_hash FROM empleados WHERE id = ?').get(id);
   return r ? r.pass_hash : null;
 }
-function crearEmpleado({ email, nombre, rol, pass_hash, debe_cambiar = 1 }, actor) {
+function crearEmpleado({ email, nombre, rol, roles_extra = '', pass_hash, debe_cambiar = 1 }, actor) {
   db.prepare(
-    'INSERT INTO empleados (email, nombre, rol, pass_hash, activo, debe_cambiar, created_at, created_by) VALUES (?, ?, ?, ?, 1, ?, ?, ?)'
-  ).run(String(email).trim(), String(nombre).trim(), rol, pass_hash, debe_cambiar ? 1 : 0, nowIso(), actor || null);
+    'INSERT INTO empleados (email, nombre, rol, roles_extra, pass_hash, activo, debe_cambiar, created_at, created_by) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)'
+  ).run(String(email).trim(), String(nombre).trim(), rol, String(roles_extra || ''), pass_hash, debe_cambiar ? 1 : 0, nowIso(), actor || null);
   const id = Number(db.prepare('SELECT last_insert_rowid() AS id').get().id);
-  registrarAuditoria(0, actor || 'sistema', 'empleado_creado', `${email} (${rol})`);
+  registrarAuditoria(0, actor || 'sistema', 'empleado_creado', `${email} (${[rol, roles_extra].filter(Boolean).join(',')})`);
   return getEmpleadoPorId(id);
 }
-function actualizarEmpleado(id, { nombre, rol, activo }, actor) {
+function actualizarEmpleado(id, { nombre, rol, roles_extra, activo }, actor) {
   const e = getEmpleadoPorId(id);
   if (!e) return null;
-  db.prepare('UPDATE empleados SET nombre = ?, rol = ?, activo = ? WHERE id = ?').run(
+  db.prepare('UPDATE empleados SET nombre = ?, rol = ?, roles_extra = ?, activo = ? WHERE id = ?').run(
     nombre != null ? String(nombre).trim() : e.nombre,
     rol != null ? rol : e.rol,
+    roles_extra != null ? String(roles_extra) : e.roles_extra,
     activo != null ? (activo ? 1 : 0) : e.activo,
     id
   );
@@ -957,7 +964,7 @@ function actualizarEmpleado(id, { nombre, rol, activo }, actor) {
     cerrarSesionesEmpleado(id);
     db.prepare('DELETE FROM restablecimientos_empleado WHERE empleado_id = ?').run(id);
   }
-  registrarAuditoria(0, actor, 'empleado_actualizado', `${e.email}: ${JSON.stringify({ nombre, rol, activo })}`);
+  registrarAuditoria(0, actor, 'empleado_actualizado', `${e.email}: ${JSON.stringify({ nombre, rol, roles_extra, activo })}`);
   return getEmpleadoPorId(id);
 }
 function cambiarPasswordEmpleado(id, pass_hash, { debe_cambiar = 0 } = {}, actor) {
@@ -968,6 +975,21 @@ function cambiarPasswordEmpleado(id, pass_hash, { debe_cambiar = 0 } = {}, actor
 }
 function contarAdminsActivos() {
   return Number(db.prepare("SELECT COUNT(*) AS n FROM empleados WHERE rol = 'admin' AND activo = 1").get().n);
+}
+function contarSuperadminsActivos() {
+  return Number(db.prepare("SELECT COUNT(*) AS n FROM empleados WHERE activo = 1 AND (',' || roles_extra || ',') LIKE '%,superadmin,%'").get().n);
+}
+// Arranque: si no hay ningún Súper administrador activo, se lo da a la cuenta
+// admin YA EXISTENTE con ese email (no crea cuentas ni toca a nadie más).
+function asegurarSuperadmin(email) {
+  if (!email || contarSuperadminsActivos() > 0) return null;
+  const e = db.prepare("SELECT id, email, roles_extra FROM empleados WHERE email = ? AND activo = 1 AND rol = 'admin'").get(String(email).trim());
+  if (!e) return null;
+  const extra = String(e.roles_extra || '').split(',').filter(Boolean);
+  extra.push('superadmin');
+  db.prepare('UPDATE empleados SET roles_extra = ? WHERE id = ?').run(extra.join(','), e.id);
+  registrarAuditoria(0, 'sistema', 'superadmin_asignado', e.email);
+  return e.email;
 }
 
 // Un enlace vigente por cuenta. Repetir la petición no invalida un enlace
@@ -1018,7 +1040,7 @@ function crearSesionEmpleado(empleadoId, tokenHash, horas, { ip, ua } = {}) {
 function getSesionEmpleado(tokenHash) {
   const s = db
     .prepare(
-      `SELECT s.id AS sesion_id, s.expires_at, e.id, e.email, e.nombre, e.rol, e.activo, e.debe_cambiar
+      `SELECT s.id AS sesion_id, s.expires_at, e.id, e.email, e.nombre, e.rol, e.roles_extra, e.activo, e.debe_cambiar
        FROM sesiones_empleado s JOIN empleados e ON e.id = s.empleado_id
        WHERE s.token_hash = ?`
     )
@@ -1297,6 +1319,8 @@ module.exports = {
   empleadoParaRestablecimiento,
   completarRestablecimientoEmpleado,
   contarAdminsActivos,
+  contarSuperadminsActivos,
+  asegurarSuperadmin,
   crearSesionEmpleado,
   getSesionEmpleado,
   cerrarSesionEmpleado,
