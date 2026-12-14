@@ -160,12 +160,12 @@ function empleadoDeLaPeticion(req) {
   const token = auth.leerCookies(req)[COOKIE_EMPLEADO];
   if (token) {
     const s = db.getSesionEmpleado(auth.sha256(token));
-    if (s) return { id: s.id, email: s.email, nombre: s.nombre, rol: s.rol, debe_cambiar: !!s.debe_cambiar, via: 'sesion' };
+    if (s) return { id: s.id, email: s.email, nombre: s.nombre, rol: s.rol, roles: auth.rolesDe(s), debe_cambiar: !!s.debe_cambiar, via: 'sesion' };
   }
   if (PERMITIR_CLAVE_ADMIN && !clavePorDefecto()) {
     const key = req.headers['x-admin-key'];
     if (key && auth.igualesSeguro(key, ADMIN_KEY)) {
-      return { id: 0, email: 'clave-compartida', nombre: 'Clave compartida (transición)', rol: 'admin', debe_cambiar: false, via: 'clave' };
+      return { id: 0, email: 'clave-compartida', nombre: 'Clave compartida (transición)', rol: 'admin', roles: ['admin'], debe_cambiar: false, via: 'clave' };
     }
   }
   return null;
@@ -264,8 +264,9 @@ async function handleAdminApi(req, res, url) {
     return sendJson(res, r.status, r.data);
   }
   const permiso = permisoRuta(req.method, sub);
-  if (!accesoAreaAdmin(empleado.rol, req.method, sub) || !auth.tienePermiso(empleado.rol, permiso)) {
-    return sendError(res, 403, `Tu rol (${auth.ROLES[empleado.rol]?.label || empleado.rol}) no tiene permiso para esta acción`);
+  // Con varios roles basta con que UNO permita la acción completa (área y permiso).
+  if (!empleado.roles.some((r) => accesoAreaAdmin(r, req.method, sub) && auth.tienePermiso(r, permiso))) {
+    return sendError(res, 403, `Tu rol (${auth.etiquetaRoles(empleado.roles)}) no tiene permiso para esta acción`);
   }
   const actor = empleado.email;
 
@@ -367,7 +368,7 @@ async function handleAdminApi(req, res, url) {
       WHERE actor='cliente' AND accion='documento_subido' GROUP BY expediente_id
     `).all().map(r => [r.expediente_id, r.fecha]));
     const ahora = Date.now();
-    const mensajes = auth.tienePermiso(empleado.rol, 'documental.mensajes') && empleado.via === 'sesion' ? db.contarMensajesDocumental() : null;
+    const mensajes = auth.tienePermisoRoles(empleado.roles, 'documental.mensajes') && empleado.via === 'sesion' ? db.contarMensajesDocumental() : null;
 
     const expedientes = db.listarExpedientes().map(({id,nombre,codigo,email,fase,estado}) => {
       const p=db.calcularProgreso(id);
@@ -402,11 +403,11 @@ async function handleAdminApi(req, res, url) {
     if (!nombre || !email) return sendError(res, 400, 'Indica un nombre o razón social, y un email');
     if (razonSocial.length > 200 || comentario.length > 4000) return sendError(res, 400, 'Razón social o comentario demasiado largo');
     if (tipoPrevisto && !Object.hasOwn(db.TIPOS_PREVISTOS, tipoPrevisto)) return sendError(res, 400, 'Tipo previsto no válido');
-    if (comentario && !auth.tienePermiso(empleado.rol, 'comentarios')) return sendError(res, 403, 'Tu rol no permite añadir comentarios internos');
+    if (comentario && !auth.tienePermisoRoles(empleado.roles, 'comentarios')) return sendError(res, 403, 'Tu rol no permite añadir comentarios internos');
     const fuenteOferta=texto('fuente_oferta'),refOferta=texto('ref_oferta'),confirmaOferta=body.confirma_pago_oferta === 'si';
     let ofertaAceptada;
     if(fuenteOferta || refOferta || confirmaOferta) {
-      if (!auth.tienePermiso(empleado.rol, 'propuestas')) return sendError(res, 403, 'Tu rol no permite registrar la aceptación de una propuesta');
+      if (!auth.tienePermisoRoles(empleado.roles, 'propuestas')) return sendError(res, 403, 'Tu rol no permite registrar la aceptación de una propuesta');
       if(!confirmaOferta || !['parallel','claude'].includes(fuenteOferta) || !/^[A-Za-z0-9_-]{3,100}$/.test(refOferta))
         return sendError(res,400,'Selecciona la fuente, indica la referencia exacta y confirma que has comprobado el pago.');
       ofertaAceptada={fuente:fuenteOferta,referencia:refOferta};
@@ -443,7 +444,7 @@ async function handleAdminApi(req, res, url) {
     const expediente = db.getExpedientePorId(id);
     if (!expediente) return sendError(res, 404, 'Expediente no encontrado');
     const progreso = db.calcularProgreso(id);
-    return sendJson(res, 200, { expediente, progreso, link: enlaceCliente(expediente.token), ...(auth.tienePermiso(empleado.rol, 'expedientes.fase') ? { seguimiento: db.seguimientoExpediente(expediente, progreso) } : {}) });
+    return sendJson(res, 200, { expediente, progreso, link: enlaceCliente(expediente.token), ...(auth.tienePermisoRoles(empleado.roles, 'expedientes.fase') ? { seguimiento: db.seguimientoExpediente(expediente, progreso) } : {}) });
   }
 
   // POST /api/admin/expedientes/:id/item/:itemId/rechazar
@@ -605,7 +606,7 @@ async function handleAdminApi(req, res, url) {
       const p=db.getPropuestaPorId(Number(sub[1]));
       if(!p || !p.expediente_id || !db.getExpedientePorId(p.expediente_id))return sendError(res,404,'No hay una propuesta vinculada disponible');
       const rutaCaso=['expedientes',String(p.expediente_id),'propuestas'];
-      if(!accesoAreaAdmin(empleado.rol,'GET',rutaCaso) || !auth.tienePermiso(empleado.rol,permisoRuta('GET',rutaCaso)))return sendError(res,403,'No tienes acceso al historial de este expediente');
+      if(!empleado.roles.some((r)=>accesoAreaAdmin(r,'GET',rutaCaso) && auth.tienePermiso(r,permisoRuta('GET',rutaCaso))))return sendError(res,403,'No tienes acceso al historial de este expediente');
       return sendJson(res,200,{propuesta:{texto:p.texto,estado:p.estado,aceptada_at:p.aceptada_at}});
     }
     if(req.method==='POST' && sub.length===1){
@@ -1037,9 +1038,11 @@ function empleadoPublico(e) {
   if (!e) return null;
   return {
     id: e.id, email: e.email, nombre: e.nombre, rol: e.rol,
-    rolLabel: auth.ROLES[e.rol]?.label || e.rol,
+    roles: e.roles || auth.rolesDe(e),
+    rolLabel: auth.etiquetaRoles(e.roles || auth.rolesDe(e)),
+    esSuperadmin: auth.esSuperadmin(e.roles || auth.rolesDe(e)),
     debeCambiar: !!e.debe_cambiar, via: e.via || 'sesion',
-    permisos: auth.ROLES[e.rol]?.permisos || [],
+    permisos: auth.permisosDe(e.roles || auth.rolesDe(e)),
   };
 }
 
@@ -1183,30 +1186,51 @@ async function invitarEmpleado(e, yo) {
 // /api/admin/empleados... (solo rol admin)
 async function handleEmpleados(req, res, sub, yo) {
   if (req.method === 'GET' && sub.length === 1) {
-    return sendJson(res, 200, { empleados: db.listarEmpleados(), roles: Object.fromEntries(Object.entries(auth.ROLES).map(([k, v]) => [k, v.label])) });
+    return sendJson(res, 200, {
+      empleados: db.listarEmpleados().map((x) => ({ ...x, roles: auth.rolesDe(x) })),
+      roles: Object.fromEntries(Object.entries(auth.ROLES).map(([k, v]) => [k, v.label])),
+      esSuperadmin: auth.esSuperadmin(yo.roles),
+    });
   }
   if (req.method === 'POST' && sub.length === 1) {
     const body = await readJsonBody(req);
     const email = (body.email || '').toString().trim();
     const nombre = (body.nombre || '').toString().trim();
-    const rol = (body.rol || '').toString();
+    const sel = auth.normalizarRoles(Array.isArray(body.roles) ? body.roles : [(body.rol || '').toString()]);
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || !nombre) return sendError(res, 400, 'Nombre y email válidos obligatorios');
-    if (!auth.ROLES[rol]) return sendError(res, 400, 'Rol no válido');
+    if (sel.error) return sendError(res, 400, sel.error);
+    if (auth.esSuperadmin(sel.roles) && !auth.esSuperadmin(yo.roles)) return sendError(res, 403, 'Solo un Súper administrador puede asignar ese rol');
     if (db.getEmpleadoConHashPorEmail(email)) return sendError(res, 409, 'Ya existe una cuenta con ese email');
     if (!restablecimiento.habilitado) return sendError(res, 503, 'El envío de invitaciones no está configurado. No se ha creado ninguna cuenta.');
-    const e = db.crearEmpleado({ email, nombre, rol, pass_hash: auth.hashPassword(auth.tokenAleatorio()), debe_cambiar: 1 }, yo.email);
+    const e = db.crearEmpleado({ email, nombre, rol: sel.rol, roles_extra: sel.roles_extra, pass_hash: auth.hashPassword(auth.tokenAleatorio()), debe_cambiar: 1 }, yo.email);
     const invitacion = await invitarEmpleado(e, yo);
     return sendJson(res, 201, { empleado: e, invitacion });
   }
   const id = Number(sub[1]);
   const e = db.getEmpleadoPorId(id);
   if (!e) return sendError(res, 404, 'Empleado no encontrado');
+  const rolesActuales = auth.rolesDe(e);
+  // Una cuenta de Súper administrador solo la puede tocar otro Súper administrador.
+  if (auth.esSuperadmin(rolesActuales) && !auth.esSuperadmin(yo.roles)) {
+    return sendError(res, 403, 'Solo un Súper administrador puede modificar una cuenta de Súper administrador');
+  }
   if (req.method === 'PUT' && sub.length === 2) {
     const body = await readJsonBody(req);
-    if (body.rol != null && !auth.ROLES[body.rol]) return sendError(res, 400, 'Rol no válido');
-    const quitaAdmin = e.rol === 'admin' && e.activo && ((body.rol != null && body.rol !== 'admin') || body.activo === false);
+    let sel = null;
+    if (Array.isArray(body.roles) || body.rol != null) {
+      sel = auth.normalizarRoles(Array.isArray(body.roles) ? body.roles : [String(body.rol)]);
+      if (sel.error) return sendError(res, 400, sel.error);
+      if (auth.esSuperadmin(sel.roles) !== auth.esSuperadmin(rolesActuales) && !auth.esSuperadmin(yo.roles)) {
+        return sendError(res, 403, 'Solo un Súper administrador puede asignar o quitar ese rol');
+      }
+    }
+    const nuevos = sel ? sel.roles : rolesActuales;
+    const desactiva = body.activo === false || body.activo === 0;
+    const quitaAdmin = auth.esAdmin(rolesActuales) && e.activo && (!auth.esAdmin(nuevos) || desactiva);
     if (quitaAdmin && db.contarAdminsActivos() <= 1) return sendError(res, 400, 'Debe quedar al menos una cuenta admin activa');
-    return sendJson(res, 200, { empleado: db.actualizarEmpleado(id, { nombre: body.nombre, rol: body.rol, activo: body.activo }, yo.email) });
+    const quitaSuper = auth.esSuperadmin(rolesActuales) && e.activo && (!auth.esSuperadmin(nuevos) || desactiva);
+    if (quitaSuper && db.contarSuperadminsActivos() <= 1) return sendError(res, 400, 'Debe quedar al menos un Súper administrador activo');
+    return sendJson(res, 200, { empleado: db.actualizarEmpleado(id, { nombre: body.nombre, rol: sel ? sel.rol : undefined, roles_extra: sel ? sel.roles_extra : undefined, activo: body.activo }, yo.email) });
   }
   if (req.method === 'POST' && sub.length === 3 && sub[2] === 'invitar') {
     if (!e.activo || !e.debe_cambiar || e.last_login_at) return sendError(res, 409, 'Esta cuenta no está pendiente de su primer acceso.');
@@ -1466,6 +1490,14 @@ const server = http.createServer(async (req, res) => {
     return sendError(res, 500, 'Error interno del servidor: ' + err.message);
   }
 });
+
+// Súper administrador: se da a la cuenta admin ya existente de Carlos si aún no hay ninguno.
+try {
+  const concedido = db.asegurarSuperadmin(process.env.SUPERADMIN_EMAIL || 'cguerrero@debify.es');
+  if (concedido) console.log('Súper administrador asignado a la cuenta existente', concedido);
+} catch (err) {
+  console.error('Súper administrador:', err.message);
+}
 
 server.listen(PORT, () => {
   console.log(`\nDebify · módulo de documentación (Segunda Oportunidad)`);
